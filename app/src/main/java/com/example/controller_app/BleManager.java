@@ -23,8 +23,9 @@ public class BleManager {
 
     public enum BleConnectionState { Disconnected, Scanning, Connecting, Connected }
 
-    public static final UUID SERVICE_UUID = UUID.fromString("12345678-1234-5678-1234-56789abcdef0");
-    public static final UUID CHAR_UUID    = UUID.fromString("12345678-1234-5678-1234-56789abcdef1");
+    public static final UUID SERVICE_UUID = UUID.fromString("6E400001-B5A3-F393-E0A9-E50E24DCCA9E");
+    public static final UUID RX_UUID      = UUID.fromString("6E400002-B5A3-F393-E0A9-E50E24DCCA9E");
+    public static final UUID TX_UUID      = UUID.fromString("6E400003-B5A3-F393-E0A9-E50E24DCCA9E");
 
     public interface StateListener {
         void onStateChanged(BleConnectionState newState);
@@ -34,7 +35,7 @@ public class BleManager {
     private final BluetoothAdapter adapter;
 
     private BluetoothGatt gatt;
-    private BluetoothGattCharacteristic writeChar;
+    private BluetoothGattCharacteristic rxChar;
 
     private BleConnectionState state = BleConnectionState.Disconnected;
     private StateListener listener;
@@ -45,8 +46,13 @@ public class BleManager {
         adapter = (bm != null) ? bm.getAdapter() : null;
     }
 
-    public void setStateListener(StateListener l) { listener = l; }
-    public BleConnectionState getState() { return state; }
+    public void setStateListener(StateListener l) {
+        listener = l;
+    }
+
+    public BleConnectionState getState() {
+        return state;
+    }
 
     private void setState(BleConnectionState s) {
         state = s;
@@ -61,9 +67,13 @@ public class BleManager {
             if (scanner != null) scanner.stopScan(this);
 
             setState(BleConnectionState.Connecting);
+
             BluetoothDevice device = result.getDevice();
-            if (device != null) device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
-            else cleanup();
+            if (device != null) {
+                device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+            } else {
+                cleanup();
+            }
         }
 
         @Override
@@ -87,10 +97,14 @@ public class BleManager {
         public void onServicesDiscovered(BluetoothGatt g, int status) {
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 if (g.getService(SERVICE_UUID) != null) {
-                    writeChar = g.getService(SERVICE_UUID).getCharacteristic(CHAR_UUID);
+                    rxChar = g.getService(SERVICE_UUID).getCharacteristic(RX_UUID);
                 }
-                if (writeChar != null) setState(BleConnectionState.Connected);
-                else g.disconnect();
+
+                if (rxChar != null) {
+                    setState(BleConnectionState.Connected);
+                } else {
+                    g.disconnect();
+                }
             } else {
                 g.disconnect();
             }
@@ -130,18 +144,18 @@ public class BleManager {
     private void cleanup() {
         if (gatt != null) gatt.close();
         gatt = null;
-        writeChar = null;
+        rxChar = null;
         setState(BleConnectionState.Disconnected);
     }
 
     @SuppressLint("MissingPermission")
     public void sendControl(int rudderDeg, int sailDeg) {
         if (state != BleConnectionState.Connected) return;
-        if (gatt == null || writeChar == null) return;
+        if (gatt == null || rxChar == null) return;
 
         byte[] bytes = new byte[] { (byte) rudderDeg, (byte) sailDeg };
-        writeChar.setValue(bytes);
-        writeChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-        gatt.writeCharacteristic(writeChar);
+        rxChar.setValue(bytes);
+        rxChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        gatt.writeCharacteristic(rxChar);
     }
 }
