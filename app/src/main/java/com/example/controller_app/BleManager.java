@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
@@ -14,7 +15,7 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
-import android.os.ParcelUuid;
+import android.util.Log;
 
 import java.util.Collections;
 import java.util.UUID;
@@ -23,9 +24,24 @@ public class BleManager {
 
     public enum BleConnectionState { Disconnected, Scanning, Connecting, Connected }
 
-    public static final UUID SERVICE_UUID = UUID.fromString("6E400001-B5A3-F393-E0A9-E50E24DCCA9E");
-    public static final UUID RX_UUID      = UUID.fromString("6E400002-B5A3-F393-E0A9-E50E24DCCA9E");
-    public static final UUID TX_UUID      = UUID.fromString("6E400003-B5A3-F393-E0A9-E50E24DCCA9E");
+    // Match the Pico
+    public static final UUID SERVICE_UUID =
+            UUID.fromString("12345678-1234-5678-1234-56789abcdef0");
+
+    // Pico -> Android status characteristic
+    public static final UUID STATUS_UUID =
+            UUID.fromString("12345678-1234-5678-1234-56789abcdef1");
+
+    // Android -> Pico command characteristic
+    public static final UUID COMMAND_UUID =
+            UUID.fromString("12345678-1234-5678-1234-56789abcdef2");
+
+    // Standard CCC descriptor UUID for notifications
+    public static final UUID CCCD_UUID =
+            UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
+    private static final String DEVICE_NAME = "boat_ctrl";
+    private static final String TAG = "BleManager";
 
     public interface StateListener {
         void onStateChanged(BleConnectionState newState);
@@ -35,7 +51,8 @@ public class BleManager {
     private final BluetoothAdapter adapter;
 
     private BluetoothGatt gatt;
-    private BluetoothGattCharacteristic rxChar;
+    private BluetoothGattCharacteristic commandChar;
+    private BluetoothGattCharacteristic statusChar;
 
     private BleConnectionState state = BleConnectionState.Disconnected;
     private StateListener listener;
@@ -70,6 +87,7 @@ public class BleManager {
 
             BluetoothDevice device = result.getDevice();
             if (device != null) {
+                Log.d(TAG, "Found device: " + device.getName() + " / " + device.getAddress());
                 device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
             } else {
                 cleanup();
@@ -78,6 +96,7 @@ public class BleManager {
 
         @Override
         public void onScanFailed(int errorCode) {
+            Log.e(TAG, "Scan failed: " + errorCode);
             cleanup();
         }
     };
@@ -85,6 +104,8 @@ public class BleManager {
     private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
+            Log.d(TAG, "onConnectionStateChange status=" + status + " newState=" + newState);
+
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 gatt = g;
                 gatt.discoverServices();
@@ -95,21 +116,71 @@ public class BleManager {
 
         @Override
         public void onServicesDiscovered(BluetoothGatt g, int status) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                if (g.getService(SERVICE_UUID) != null) {
-                    rxChar = g.getService(SERVICE_UUID).getCharacteristic(RX_UUID);
-                }
+            Log.d(TAG, "onServicesDiscovered status=" + status);
 
-                if (rxChar != null) {
-                    setState(BleConnectionState.Connected);
-                } else {
-                    g.disconnect();
-                }
-            } else {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
                 g.disconnect();
+                return;
+            }
+
+            if (g.getService(SERVICE_UUID) == null) {
+                Log.e(TAG, "Service not found");
+                g.disconnect();
+                return;
+            }
+
+            commandChar = g.getService(SERVICE_UUID).getCharacteristic(COMMAND_UUID);
+            statusChar  = g.getService(SERVICE_UUID).getCharacteristic(STATUS_UUID);
+
+            if (commandChar == null || statusChar == null) {
+                Log.e(TAG, "Required characteristics missing");
+                g.disconnect();
+                return;
+            }
+
+            enableStatusNotifications();
+            setState(BleConnectionState.Connected);
+        }
+
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic characteristic) {
+            if (STATUS_UUID.equals(characteristic.getUuid())) {
+                byte[] data = characteristic.getValue();
+                if (data != null && data.length >= 4) {
+                    int sail = ((data[1] & 0xFF) << 8) | (data[0] & 0xFF);
+                    int rudder = ((data[3] & 0xFF) << 8) | (data[2] & 0xFF);
+
+                    Log.d(TAG, "STATUS raw: " + bytesToHex(data));
+                    Log.d(TAG, "STATUS parsed: sail=" + sail + " rudder=" + rudder);
+                }
             }
         }
+
+        @Override
+        public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor, int status) {
+            Log.d(TAG, "onDescriptorWrite status=" + status);
+        }
+
+        @Override
+        public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic characteristic, int status) {
+            Log.d(TAG, "onCharacteristicWrite status=" + status);
+        }
     };
+
+    @SuppressLint("MissingPermission")
+    private void enableStatusNotifications() {
+        if (gatt == null || statusChar == null) return;
+
+        gatt.setCharacteristicNotification(statusChar, true);
+
+        BluetoothGattDescriptor cccd = statusChar.getDescriptor(CCCD_UUID);
+        if (cccd != null) {
+            cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+            gatt.writeDescriptor(cccd);
+        } else {
+            Log.w(TAG, "CCCD not found on status characteristic");
+        }
+    }
 
     @SuppressLint("MissingPermission")
     public void startScan() {
@@ -121,8 +192,9 @@ public class BleManager {
 
         setState(BleConnectionState.Scanning);
 
+        // Pico currently advertises its name, so scan by name
         ScanFilter filter = new ScanFilter.Builder()
-                .setServiceUuid(new ParcelUuid(SERVICE_UUID))
+                .setDeviceName(DEVICE_NAME)
                 .build();
 
         ScanSettings settings = new ScanSettings.Builder()
@@ -144,18 +216,42 @@ public class BleManager {
     private void cleanup() {
         if (gatt != null) gatt.close();
         gatt = null;
-        rxChar = null;
+        commandChar = null;
+        statusChar = null;
         setState(BleConnectionState.Disconnected);
     }
 
     @SuppressLint("MissingPermission")
     public void sendControl(int rudderDeg, int sailDeg) {
         if (state != BleConnectionState.Connected) return;
-        if (gatt == null || rxChar == null) return;
+        if (gatt == null || commandChar == null) return;
 
-        byte[] bytes = new byte[] { (byte) rudderDeg, (byte) sailDeg };
-        rxChar.setValue(bytes);
-        rxChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-        gatt.writeCharacteristic(rxChar);
+        // Match current Pico expectations:
+        // sail:   0..90
+        // rudder: map -45..45 -> 0..90
+        int sailWire = sailDeg;
+        int rudderWire = rudderDeg + 45;
+
+        byte[] bytes = new byte[4];
+        bytes[0] = (byte) (sailWire & 0xFF);
+        bytes[1] = (byte) ((sailWire >> 8) & 0xFF);
+        bytes[2] = (byte) (rudderWire & 0xFF);
+        bytes[3] = (byte) ((rudderWire >> 8) & 0xFF);
+
+        Log.d(TAG, "SEND raw: " + bytesToHex(bytes));
+        Log.d(TAG, "SEND parsed: sail=" + sailWire + " rudderWire=" + rudderWire);
+
+        commandChar.setValue(bytes);
+        commandChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        gatt.writeCharacteristic(commandChar);
+    }
+
+    private static String bytesToHex(byte[] bytes) {
+        if (bytes == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) {
+            sb.append(String.format("%02X ", b));
+        }
+        return sb.toString().trim();
     }
 }

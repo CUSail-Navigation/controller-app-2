@@ -26,8 +26,8 @@ set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
 # Generate the GATT header from the .gatt profile file
-set(GATT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/temp_sensor.gatt)
-set(GATT_HEADER ${CMAKE_CURRENT_BINARY_DIR}/temp_sensor.h)
+set(GATT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/boat_ctrl.gatt)
+set(GATT_HEADER ${CMAKE_CURRENT_BINARY_DIR}/boat_ctrl.h)
 
 add_custom_command(
     OUTPUT  ${GATT_HEADER}

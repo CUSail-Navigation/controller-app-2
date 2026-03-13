@@ -1,0 +1,19 @@
+
+# This defines how the device makes itself available
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ, "boat_ctrl"
+
+PRIMARY_SERVICE, GATT_SERVICE
+CHARACTERISTIC, GATT_DATABASE_HASH, READ,
+
+# Custom boat control service
+PRIMARY_SERVICE, 12345678-1234-5678-1234-56789abcdef0
+
+# It would be nice to have 2-way comminication (in case we want to send status info to the phone).
+# This sets up for that.
+
+# Pico -> Android status
+CHARACTERISTIC, 12345678-1234-5678-1234-56789abcdef1, READ | NOTIFY | DYNAMIC,
+
+# Android -> Pico command
+CHARACTERISTIC, 12345678-1234-5678-1234-56789abcdef2, WRITE | WRITE_WITHOUT_RESPONSE | DYNAMIC,

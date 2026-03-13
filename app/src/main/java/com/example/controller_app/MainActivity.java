@@ -23,16 +23,22 @@ public class MainActivity extends AppCompatActivity {
     private int rudderDeg = 0;
     private int sailDeg = 0;
 
-    TextView statusText;
-	Button connectButton;
+    private TextView statusText;
+    private Button connectButton;
     private ActivityResultLauncher<String[]> btPermLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
         statusText = findViewById(R.id.statusText);
         connectButton = findViewById(R.id.connectButton);
+        rudderValueText = findViewById(R.id.rudderValueText);
+        sailValueText = findViewById(R.id.sailValueText);
+        rudderSeek = findViewById(R.id.rudderSeek);
+        sailSeek = findViewById(R.id.sailSeek);
+
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
                 runOnUiThread(() -> statusText.setText("Status: " + newState))
@@ -56,30 +62,20 @@ public class MainActivity extends AppCompatActivity {
         );
 
         connectButton.setOnClickListener(v -> {
-
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-
                 btPermLauncher.launch(new String[]{
                         Manifest.permission.BLUETOOTH_SCAN,
                         Manifest.permission.BLUETOOTH_CONNECT
                 });
-
             } else {
-                statusText.setText("Status: No runtime permission needed");
+                statusText.setText("Status: Starting scan...");
+                bleManager.startScan();
             }
-
         });
-        rudderValueText = findViewById(R.id.rudderValueText);
-        sailValueText = findViewById(R.id.sailValueText);
-        rudderSeek = findViewById(R.id.rudderSeek);
-        sailSeek = findViewById(R.id.sailSeek);
-
 
         rudderDeg = rudderSeek.getProgress() - 45;
         sailDeg = sailSeek.getProgress();
 
-
-        // Rudder: progress 0..90 -> angle -45..45
         rudderSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -92,9 +88,6 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onStopTrackingTouch(SeekBar seekBar) { }
         });
 
-
-
-        // Sail: progress 0..90 -> angle 0..90
         sailSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -107,16 +100,24 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onStopTrackingTouch(SeekBar seekBar) { }
         });
 
-        // Initialize displayed values once
         rudderValueText.setText("Rudder: " + (rudderSeek.getProgress() - 45) + "°");
         sailValueText.setText("Sail: " + sailSeek.getProgress() + "°");
     }
+
     private void sendControl(int rudderDeg, int sailDeg) {
         Log.d("CTRL", "SEND rudder=" + rudderDeg + " sail=" + sailDeg);
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {
             bleManager.sendControl(rudderDeg, sailDeg);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (bleManager != null) {
+            bleManager.disconnect();
         }
     }
 }
