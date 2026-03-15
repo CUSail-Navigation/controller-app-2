@@ -19,11 +19,11 @@
 int le_notification_enabled;
 hci_con_handle_t con_handle;
 
-static uint16_t sail_angle   = 0;   // Pico -> Android reported sail state
-static uint16_t rudder_angle = 0;   // Pico -> Android reported rudder state
+static volatile uint16_t sail_angle   = 0;   // Pico -> Android reported sail state
+static volatile uint16_t rudder_angle = 0;   // Pico -> Android reported rudder state
 
-static uint16_t sail_cmd     = 0;   // Android -> Pico command
-static uint16_t rudder_cmd   = 0;   // Android -> Pico command
+static volatile uint16_t sail_cmd     = 0;   // Android -> Pico command
+static volatile uint16_t rudder_cmd   = 0;   // Android -> Pico command
 
 static uint8_t status_payload[4];
 
