@@ -11,68 +11,27 @@
 #define HEARTBEAT_PERIOD_MS 1000
 #define APP_AD_FLAGS 0x06
 
-#define XBEE_UART        uart1
+#define XBEE_UART        uart0
 #define XBEE_BAUD_RATE   9600
-#define XBEE_TX_PIN      4       
-#define XBEE_RX_PIN      5       
+#define XBEE_TX_PIN      0
+#define XBEE_RX_PIN      1
 #define XBEE_BUF_SIZE    256
 
-// Vals to/from controller
 int le_notification_enabled;
 hci_con_handle_t con_handle;
 
-static volatile uint16_t sail_angle   = 0;   // Pico -> Android reported sail state
-static volatile uint16_t rudder_angle = 0;   // Pico -> Android reported rudder state
+static volatile uint16_t sail_angle   = 0;
+static volatile uint16_t rudder_angle = 0;
 
-static volatile uint16_t sail_cmd     = 0;   // Android -> Pico command
-static volatile uint16_t rudder_cmd   = 0;   // Android -> Pico command
+static volatile uint16_t sail_cmd        = 0;
+static volatile uint16_t rudder_cmd      = 0;
+static volatile bool     command_received = false;
 
 static uint8_t status_payload[4];
 
-// Builds the status payload (believe it or not)
 static void build_status_payload(void) {
     little_endian_store_16(status_payload, 0, sail_angle);
     little_endian_store_16(status_payload, 2, rudder_angle);
-}
-
-static void debug_print_bytes(const char *label, const uint8_t *data, uint16_t len) {
-    printf("%s (%u bytes)\n", label, len);
-
-    printf("  HEX: ");
-    for (uint16_t i = 0; i < len; i++) {
-        printf("%02X ", data[i]);
-    }
-    printf("\n");
-
-    printf("  DEC: ");
-    for (uint16_t i = 0; i < len; i++) {
-        printf("%u ", data[i]);
-    }
-    printf("\n");
-}
-
-// fixed woo
-static void debug_print_command_packet(const uint8_t *data, uint16_t len) {
-    debug_print_bytes("[BLE] Received command packet", data, len);
-
-    if (len >= 4) {
-        uint16_t parsed_sail   = little_endian_read_16(data, 0);
-        uint16_t parsed_rudder = little_endian_read_16(data, 2);
-
-        printf("  Parsed:\n");
-        printf("    sail   = %u\n", parsed_sail);
-        printf("    rudder = %u\n", parsed_rudder);
-    } else {
-        printf("  Parsed: packet too short for sail/rudder pair\n");
-    }
-}
-
-static void debug_print_status_packet(void) {
-    build_status_payload();
-    debug_print_bytes("[BLE] Outgoing status packet", status_payload, sizeof(status_payload));
-    printf("  Parsed:\n");
-    printf("    sail_angle   = %u\n", sail_angle);
-    printf("    rudder_angle = %u\n", rudder_angle);
 }
 
 static uint8_t adv_data[] = {
@@ -92,7 +51,6 @@ static void xbee_init(void) {
     gpio_set_function(XBEE_RX_PIN, GPIO_FUNC_UART);
     uart_set_hw_flow(XBEE_UART, false, false);
     uart_set_format(XBEE_UART, 8, 1, UART_PARITY_NONE);
-    printf("[XBee] UART1 initialized at %d baud\n", XBEE_BAUD_RATE);
 }
 
 static int xbee_read_packet(uint8_t *buf, size_t max_len) {
@@ -103,31 +61,30 @@ static int xbee_read_packet(uint8_t *buf, size_t max_len) {
     return count;
 }
 
-static void update_rudder_angle(uint16_t degrees) {
-    rudder_angle = degrees % 360;
-    printf("[Rudder] Angle: %u degrees\n", rudder_angle);
+static void xbee_send_command(uint16_t sail, uint16_t rudder) {
+    uint8_t frame[6];
+    frame[0] = 0xAA;
+    frame[1] = sail & 0xFF;
+    frame[2] = (sail >> 8) & 0xFF;
+    frame[3] = rudder & 0xFF;
+    frame[4] = (rudder >> 8) & 0xFF;
+    frame[5] = 0xFF;
+    uart_write_blocking(XBEE_UART, frame, sizeof(frame));
 }
 
 static void xbee_poll(void) {
     int len = xbee_read_packet(xbee_rx_buf, XBEE_BUF_SIZE);
     if (len < 4) return;
 
-    // Check transparent-mode frame: [0xAA][angle_lo][angle_hi][0xFF]
-    if (xbee_rx_buf[0] != 0xAA || xbee_rx_buf[len - 1] != 0xFF) {
-        printf("[XBee] Bad frame (start=0x%02X end=0x%02X), discarding\n",
-               xbee_rx_buf[0], xbee_rx_buf[len - 1]);
-        return;
-    }
+    if (xbee_rx_buf[0] != 0xAA || xbee_rx_buf[len - 1] != 0xFF) return;
 
     uint16_t parsed_angle = (uint16_t)(xbee_rx_buf[1]) | ((uint16_t)(xbee_rx_buf[2]) << 8);
-    printf("[XBee] Received angle: %u\n", parsed_angle);
-    update_rudder_angle(parsed_angle);
+    rudder_angle = parsed_angle % 360;
 
     if (le_notification_enabled) {
         att_server_request_can_send_now_event(con_handle);
     }
 }
-
 
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     UNUSED(size);
@@ -161,7 +118,6 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case ATT_EVENT_CAN_SEND_NOW:
             if (le_notification_enabled) {
                 build_status_payload();
-                debug_print_status_packet();
                 att_server_notify(con_handle,
                     ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_VALUE_HANDLE,
                     status_payload, sizeof(status_payload));
@@ -173,7 +129,6 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
     }
 }
 
-// Handles reads from the status characteristic. Builds the payload on demand.
 static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t att_handle,
                                    uint16_t offset, uint8_t *buffer, uint16_t buffer_size) {
     UNUSED(connection_handle);
@@ -187,24 +142,12 @@ static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t a
     return 0;
 }
 
-static void xbee_send_command(uint16_t sail, uint16_t rudder) {
-    uint8_t frame[6];
-    frame[0] = 0xAA;
-    frame[1] = sail & 0xFF;
-    frame[2] = (sail >> 8) & 0xFF;
-    frame[3] = rudder & 0xFF;
-    frame[4] = (rudder >> 8) & 0xFF;
-    frame[5] = 0xFF;
-    uart_write_blocking(XBEE_UART, frame, sizeof(frame));
-}
-
 static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_handle,
                                uint16_t transaction_mode, uint16_t offset,
                                uint8_t *buffer, uint16_t buffer_size) {
     UNUSED(transaction_mode);
     UNUSED(offset);
 
-    // Android enables/disables notifications on the status characteristic
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_CLIENT_CONFIGURATION_HANDLE) {
         le_notification_enabled =
             little_endian_read_16(buffer, 0) ==
@@ -212,25 +155,17 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
 
         con_handle = connection_handle;
 
-        printf("[BLE] Notifications %s\n", le_notification_enabled ? "enabled" : "disabled");
-
         if (le_notification_enabled) {
             att_server_request_can_send_now_event(con_handle);
         }
         return 0;
     }
 
-    // Android writes sail/rudder command packet here
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef2_01_VALUE_HANDLE) {
-        debug_print_command_packet(buffer, buffer_size);
-
         if (buffer_size >= 4) {
             sail_cmd   = little_endian_read_16(buffer, 0);
             rudder_cmd = little_endian_read_16(buffer, 2);
-
-            printf("[BLE] Formatted command: sail_cmd=%u rudder_cmd=%u\n", sail_cmd, rudder_cmd);
-
-            xbee_send_command(sail_cmd, rudder_cmd);
+            command_received = true;
 
             sail_angle   = sail_cmd;
             rudder_angle = rudder_cmd;
@@ -238,8 +173,6 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
             if (le_notification_enabled) {
                 att_server_request_can_send_now_event(con_handle);
             }
-        } else {
-            printf("[BLE] Command write too short: %u bytes\n", buffer_size);
         }
         return 0;
     }
@@ -253,15 +186,15 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
 
     xbee_poll();
 
+    if (command_received) {
+        xbee_send_command(sail_cmd, rudder_cmd);
+    }
+
     if (counter % 10 == 0) {
         if (le_notification_enabled) {
             att_server_request_can_send_now_event(con_handle);
         }
     }
-
-    static int led_on = true;
-    led_on = !led_on;
-    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, led_on);
 
     btstack_run_loop_set_timer(ts, HEARTBEAT_PERIOD_MS);
     btstack_run_loop_add_timer(ts);
