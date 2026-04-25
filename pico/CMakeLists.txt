@@ -1,3 +1,5 @@
+set(PICO_BOARD pico_w CACHE STRING "Board type" FORCE)
+
 # == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
 if(WIN32)
     set(USERHOME $ENV{USERPROFILE})
@@ -12,7 +14,6 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
-set(PICO_BOARD pico_w CACHE STRING "Board type")
 
 cmake_minimum_required(VERSION 3.13)
 
@@ -52,6 +53,8 @@ target_include_directories(boat_controller PRIVATE
 target_link_libraries(boat_controller
     pico_stdlib
     hardware_adc
+    hardware_uart
+    hardware_gpio
     pico_btstack_ble
     pico_btstack_cyw43
     pico_cyw43_arch_none

@@ -1,18 +1,20 @@
 #include <stdio.h>
+#include "btstack_config.h"
 #include "btstack.h"
 #include "pico/cyw43_arch.h"
 #include "pico/btstack_cyw43.h"
 #include "pico/stdlib.h"
+#include "hardware/uart.h"
+#include "hardware/gpio.h"
 #include "boat_ctrl.h"
 
 #define HEARTBEAT_PERIOD_MS 1000
 #define APP_AD_FLAGS 0x06
 
-// --- XBee UART config (fill in your actual pins/UART) ---
 #define XBEE_UART        uart1
 #define XBEE_BAUD_RATE   9600
-#define XBEE_TX_PIN      4       // TODO: set your actual TX GPIO pin
-#define XBEE_RX_PIN      5       // TODO: set your actual RX GPIO pin
+#define XBEE_TX_PIN      4       
+#define XBEE_RX_PIN      5       
 #define XBEE_BUF_SIZE    256
 
 // Vals to/from controller
@@ -33,7 +35,6 @@ static void build_status_payload(void) {
     little_endian_store_16(status_payload, 2, rudder_angle);
 }
 
-// DEBUG: Prints the raw bytes recieved
 static void debug_print_bytes(const char *label, const uint8_t *data, uint16_t len) {
     printf("%s (%u bytes)\n", label, len);
 
@@ -50,7 +51,7 @@ static void debug_print_bytes(const char *label, const uint8_t *data, uint16_t l
     printf("\n");
 }
 
-// DEBUG: Prints the formatted packet
+// fixed woo
 static void debug_print_command_packet(const uint8_t *data, uint16_t len) {
     debug_print_bytes("[BLE] Received command packet", data, len);
 
@@ -66,7 +67,6 @@ static void debug_print_command_packet(const uint8_t *data, uint16_t len) {
     }
 }
 
-// DEBUG: Prints the packet being sent back to the phone from the Pico
 static void debug_print_status_packet(void) {
     build_status_payload();
     debug_print_bytes("[BLE] Outgoing status packet", status_payload, sizeof(status_payload));
@@ -84,33 +84,23 @@ static const uint8_t adv_data_len = sizeof(adv_data);
 static btstack_timer_source_t heartbeat;
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
-// --- XBee stub ---
 static uint8_t xbee_rx_buf[XBEE_BUF_SIZE];
 
 static void xbee_init(void) {
-    // TODO: uncomment and fill in when real XBee is connected
-    // uart_init(XBEE_UART, XBEE_BAUD_RATE);
-    // gpio_set_function(XBEE_TX_PIN, GPIO_FUNC_UART);
-    // gpio_set_function(XBEE_RX_PIN, GPIO_FUNC_UART);
-    printf("[XBee] Init stubbed — replace with uart_init() when ready\n");
+    uart_init(XBEE_UART, XBEE_BAUD_RATE);
+    gpio_set_function(XBEE_TX_PIN, GPIO_FUNC_UART);
+    gpio_set_function(XBEE_RX_PIN, GPIO_FUNC_UART);
+    uart_set_hw_flow(XBEE_UART, false, false);
+    uart_set_format(XBEE_UART, 8, 1, UART_PARITY_NONE);
+    printf("[XBee] UART1 initialized at %d baud\n", XBEE_BAUD_RATE);
 }
 
 static int xbee_read_packet(uint8_t *buf, size_t max_len) {
-    // TODO: replace this entire block with real UART read logic, e.g.:
-    // int i = 0;
-    // while (uart_is_readable(XBEE_UART) && i < max_len) {
-    //     buf[i++] = uart_getc(XBEE_UART);
-    // }
-    // return i;
-
-    // DUMMY: simulate a 4-byte packet arriving every call
-    static uint8_t dummy_counter = 0;
-    if (max_len < 4) return 0;
-    buf[0] = 0xAA;                          // fake start byte
-    buf[1] = dummy_counter++;               // fake angle low byte (0-255)
-    buf[2] = 0x00;                          // fake angle high byte
-    buf[3] = 0xFF;                          // fake end byte
-    return 4;
+    int count = 0;
+    while (count < (int)max_len && uart_is_readable(XBEE_UART)) {
+        buf[count++] = uart_getc(XBEE_UART);
+    }
+    return count;
 }
 
 static void update_rudder_angle(uint16_t degrees) {
@@ -120,23 +110,21 @@ static void update_rudder_angle(uint16_t degrees) {
 
 static void xbee_poll(void) {
     int len = xbee_read_packet(xbee_rx_buf, XBEE_BUF_SIZE);
-    if (len > 0) {
-        printf("[XBee] Received %d byte packet: ", len);
-        for (int i = 0; i < len; i++) {
-            printf("0x%02X ", xbee_rx_buf[i]);
-        }
-        printf("\n");
+    if (len < 4) return;
 
-        // TODO: replace with your real XBee packet parsing
-        // Assumes bytes [1] and [2] carry a uint16 angle little-endian
-        if (len >= 3) {
-            uint16_t parsed_angle = (uint16_t)(xbee_rx_buf[1]) | ((uint16_t)(xbee_rx_buf[2]) << 8);
-            update_rudder_angle(parsed_angle);
+    // Check transparent-mode frame: [0xAA][angle_lo][angle_hi][0xFF]
+    if (xbee_rx_buf[0] != 0xAA || xbee_rx_buf[len - 1] != 0xFF) {
+        printf("[XBee] Bad frame (start=0x%02X end=0x%02X), discarding\n",
+               xbee_rx_buf[0], xbee_rx_buf[len - 1]);
+        return;
+    }
 
-            if (le_notification_enabled) {
-                att_server_request_can_send_now_event(con_handle);
-            }
-        }
+    uint16_t parsed_angle = (uint16_t)(xbee_rx_buf[1]) | ((uint16_t)(xbee_rx_buf[2]) << 8);
+    printf("[XBee] Received angle: %u\n", parsed_angle);
+    update_rudder_angle(parsed_angle);
+
+    if (le_notification_enabled) {
+        att_server_request_can_send_now_event(con_handle);
     }
 }
 
@@ -185,6 +173,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
     }
 }
 
+// Handles reads from the status characteristic. Builds the payload on demand.
 static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t att_handle,
                                    uint16_t offset, uint8_t *buffer, uint16_t buffer_size) {
     UNUSED(connection_handle);
@@ -196,6 +185,17 @@ static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t a
     }
 
     return 0;
+}
+
+static void xbee_send_command(uint16_t sail, uint16_t rudder) {
+    uint8_t frame[6];
+    frame[0] = 0xAA;
+    frame[1] = sail & 0xFF;
+    frame[2] = (sail >> 8) & 0xFF;
+    frame[3] = rudder & 0xFF;
+    frame[4] = (rudder >> 8) & 0xFF;
+    frame[5] = 0xFF;
+    uart_write_blocking(XBEE_UART, frame, sizeof(frame));
 }
 
 static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_handle,
@@ -230,7 +230,8 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
 
             printf("[BLE] Formatted command: sail_cmd=%u rudder_cmd=%u\n", sail_cmd, rudder_cmd);
 
-            // For now, directly mirror commands into reported state
+            xbee_send_command(sail_cmd, rudder_cmd);
+
             sail_angle   = sail_cmd;
             rudder_angle = rudder_cmd;
 
@@ -250,10 +251,9 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
     static uint32_t counter = 0;
     counter++;
 
-    //xbee_poll();  // poll XBee every 1s, drives rudder_angle
+    xbee_poll();
 
     if (counter % 10 == 0) {
-        // No update_peripheral_data() — XBee drives rudder_angle via xbee_poll()
         if (le_notification_enabled) {
             att_server_request_can_send_now_event(con_handle);
         }
@@ -277,7 +277,7 @@ void key_pressed_func(void *param) {
 
 int main() {
     stdio_init_all();
-    //xbee_init();
+    xbee_init();
 
 restart:
     if (cyw43_arch_init()) {
