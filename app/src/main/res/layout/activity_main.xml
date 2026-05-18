@@ -29,7 +29,7 @@
             android:contentDescription="logo"
             android:layout_marginBottom="16dp" />
 
-        <!-- BLE status (maps to BleConnectionState) -->
+        <!-- BLE status -->
         <TextView
             android:id="@+id/statusText"
             android:layout_width="wrap_content"
@@ -38,12 +38,21 @@
             android:textSize="16sp"
             android:layout_marginBottom="12dp" />
 
-        <!-- One button: startScan() when disconnected, disconnect() otherwise -->
         <Button
             android:id="@+id/connectButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Connect"
+            android:layout_marginBottom="24dp" />
+
+        <!-- Enable toggle -->
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/enableSwitch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Enable"
+            android:textSize="20sp"
+            android:checked="false"
             android:layout_marginBottom="24dp" />
 
         <!-- Rudder -->
@@ -77,7 +86,17 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="90"
-            android:progress="0" />
+            android:progress="0"
+            android:layout_marginBottom="32dp" />
+
+        <!-- Live packet display -->
+        <TextView
+            android:id="@+id/packetText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Packet: --"
+            android:textSize="14sp"
+            android:fontFamily="monospace" />
 
     </LinearLayout>
 </ScrollView>

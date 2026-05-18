@@ -221,32 +221,38 @@ public class BleManager {
         setState(BleConnectionState.Disconnected);
     }
 
+    // Packet format (7 bytes): [0xAA, enable, sail_lo, sail_hi, rudder_lo, rudder_hi, 0x55]
+    // enable: 0 or 1; sail: 0..90; rudder: -45..45 mapped to 0..90 on the wire
+    public static byte[] buildPacket(int rudderDeg, int sailDeg, int enableBit) {
+        int sailWire   = sailDeg;
+        int rudderWire = rudderDeg + 45;
+
+        byte[] bytes = new byte[7];
+        bytes[0] = (byte) 0xAA;
+        bytes[1] = (byte) (enableBit & 0xFF);
+        bytes[2] = (byte) (sailWire & 0xFF);
+        bytes[3] = (byte) ((sailWire >> 8) & 0xFF);
+        bytes[4] = (byte) (rudderWire & 0xFF);
+        bytes[5] = (byte) ((rudderWire >> 8) & 0xFF);
+        bytes[6] = (byte) 0x55;
+        return bytes;
+    }
+
     @SuppressLint("MissingPermission")
-    public void sendControl(int rudderDeg, int sailDeg) {
+    public void sendControl(int rudderDeg, int sailDeg, int enableBit) {
         if (state != BleConnectionState.Connected) return;
         if (gatt == null || commandChar == null) return;
 
-        // Match current Pico expectations:
-        // sail:   0..90
-        // rudder: map -45..45 -> 0..90
-        int sailWire = sailDeg;
-        int rudderWire = rudderDeg + 45;
-
-        byte[] bytes = new byte[4];
-        bytes[0] = (byte) (sailWire & 0xFF);
-        bytes[1] = (byte) ((sailWire >> 8) & 0xFF);
-        bytes[2] = (byte) (rudderWire & 0xFF);
-        bytes[3] = (byte) ((rudderWire >> 8) & 0xFF);
+        byte[] bytes = buildPacket(rudderDeg, sailDeg, enableBit);
 
         Log.d(TAG, "SEND raw: " + bytesToHex(bytes));
-        Log.d(TAG, "SEND parsed: sail=" + sailWire + " rudderWire=" + rudderWire);
 
         commandChar.setValue(bytes);
         commandChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
         gatt.writeCharacteristic(commandChar);
     }
 
-    private static String bytesToHex(byte[] bytes) {
+    public static String bytesToHex(byte[] bytes) {
         if (bytes == null) return "";
         StringBuilder sb = new StringBuilder();
         for (byte b : bytes) {

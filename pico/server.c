@@ -11,27 +11,27 @@
 #define HEARTBEAT_PERIOD_MS 1000
 #define APP_AD_FLAGS 0x06
 
-#define XBEE_UART        uart0
+#define dprintf(...) do { if (stdio_usb_connected()) printf(__VA_ARGS__); } while(0)
+
+#define XBEE_UART        uart1
 #define XBEE_BAUD_RATE   9600
-#define XBEE_TX_PIN      0
-#define XBEE_RX_PIN      1
-#define XBEE_BUF_SIZE    256
+#define XBEE_TX_PIN    4 
+#define XBEE_RX_PIN    5  
 
 int le_notification_enabled;
 hci_con_handle_t con_handle;
 
-static volatile uint16_t sail_angle   = 0;
-static volatile uint16_t rudder_angle = 0;
-
-static volatile uint16_t sail_cmd        = 0;
-static volatile uint16_t rudder_cmd      = 0;
+static volatile uint8_t  radio_flag      = 0;
+static volatile uint8_t  sail_cmd        = 0;
+static volatile uint8_t  rudder_cmd      = 0;
 static volatile bool     command_received = false;
 
-static uint8_t status_payload[4];
+static uint8_t status_payload[3];
 
 static void build_status_payload(void) {
-    little_endian_store_16(status_payload, 0, sail_angle);
-    little_endian_store_16(status_payload, 2, rudder_angle);
+    status_payload[0] = radio_flag;
+    status_payload[1] = sail_cmd;
+    status_payload[2] = rudder_cmd;
 }
 
 static uint8_t adv_data[] = {
@@ -43,8 +43,6 @@ static const uint8_t adv_data_len = sizeof(adv_data);
 static btstack_timer_source_t heartbeat;
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
-static uint8_t xbee_rx_buf[XBEE_BUF_SIZE];
-
 static void xbee_init(void) {
     uart_init(XBEE_UART, XBEE_BAUD_RATE);
     gpio_set_function(XBEE_TX_PIN, GPIO_FUNC_UART);
@@ -53,37 +51,14 @@ static void xbee_init(void) {
     uart_set_format(XBEE_UART, 8, 1, UART_PARITY_NONE);
 }
 
-static int xbee_read_packet(uint8_t *buf, size_t max_len) {
-    int count = 0;
-    while (count < (int)max_len && uart_is_readable(XBEE_UART)) {
-        buf[count++] = uart_getc(XBEE_UART);
-    }
-    return count;
-}
-
-static void xbee_send_command(uint16_t sail, uint16_t rudder) {
-    uint8_t frame[6];
-    frame[0] = 0xAA;
-    frame[1] = sail & 0xFF;
-    frame[2] = (sail >> 8) & 0xFF;
-    frame[3] = rudder & 0xFF;
-    frame[4] = (rudder >> 8) & 0xFF;
-    frame[5] = 0xFF;
+static void xbee_send_command(uint8_t flag, uint8_t sail, uint8_t rudder) {
+    uint8_t frame[5];
+    frame[0] = 0xFF;
+    frame[1] = flag;
+    frame[2] = sail;
+    frame[3] = rudder;
+    frame[4] = 0xEE;
     uart_write_blocking(XBEE_UART, frame, sizeof(frame));
-}
-
-static void xbee_poll(void) {
-    int len = xbee_read_packet(xbee_rx_buf, XBEE_BUF_SIZE);
-    if (len < 4) return;
-
-    if (xbee_rx_buf[0] != 0xAA || xbee_rx_buf[len - 1] != 0xFF) return;
-
-    uint16_t parsed_angle = (uint16_t)(xbee_rx_buf[1]) | ((uint16_t)(xbee_rx_buf[2]) << 8);
-    rudder_angle = parsed_angle % 360;
-
-    if (le_notification_enabled) {
-        att_server_request_can_send_now_event(con_handle);
-    }
 }
 
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -97,7 +72,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) != HCI_STATE_WORKING) return;
             gap_local_bd_addr(local_addr);
-            printf("BTstack up and running on %s.\n", bd_addr_to_str(local_addr));
+            dprintf("BTstack up and running on %s.\n", bd_addr_to_str(local_addr));
 
             uint16_t adv_int_min = 800;
             uint16_t adv_int_max = 800;
@@ -113,6 +88,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_DISCONNECTION_COMPLETE:
             le_notification_enabled = 0;
             gap_advertisements_enable(1);
+            dprintf("[BLE] Disconnected\n");
             break;
 
         case ATT_EVENT_CAN_SEND_NOW:
@@ -154,6 +130,7 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
             GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION;
 
         con_handle = connection_handle;
+        dprintf("[BLE] Notifications %s\n", le_notification_enabled ? "enabled" : "disabled");
 
         if (le_notification_enabled) {
             att_server_request_can_send_now_event(con_handle);
@@ -162,13 +139,12 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
     }
 
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef2_01_VALUE_HANDLE) {
-        if (buffer_size >= 4) {
-            sail_cmd   = little_endian_read_16(buffer, 0);
-            rudder_cmd = little_endian_read_16(buffer, 2);
+        if (buffer_size >= 7 && buffer[0] == 0xAA && buffer[6] == 0x55) {
+            radio_flag = buffer[1];
+            sail_cmd   = (uint8_t)little_endian_read_16(buffer, 2);
+            rudder_cmd = (uint8_t)little_endian_read_16(buffer, 4);
             command_received = true;
-
-            sail_angle   = sail_cmd;
-            rudder_angle = rudder_cmd;
+            dprintf("[BLE] cmd flag=%u sail=%u rudder=%u\n", radio_flag, sail_cmd, rudder_cmd);
 
             if (le_notification_enabled) {
                 att_server_request_can_send_now_event(con_handle);
@@ -184,10 +160,9 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
     static uint32_t counter = 0;
     counter++;
 
-    xbee_poll();
-
     if (command_received) {
-        xbee_send_command(sail_cmd, rudder_cmd);
+        xbee_send_command(radio_flag, sail_cmd, rudder_cmd);
+        dprintf("[XBee] Sent flag=%u sail=%u rudder=%u\n", radio_flag, sail_cmd, rudder_cmd);
     }
 
     if (counter % 10 == 0) {
@@ -214,11 +189,11 @@ int main() {
 
 restart:
     if (cyw43_arch_init()) {
-        printf("failed to initialise cyw43_arch\n");
+        dprintf("failed to initialise cyw43_arch\n");
         return -1;
     }
 
-    printf("Press the \"S\" key to Stop bluetooth\n");
+    dprintf("Press the \"S\" key to Stop bluetooth\n");
     stdio_set_chars_available_callback(key_pressed_func, NULL);
 
     l2cap_init();
@@ -247,7 +222,7 @@ restart:
 
     cyw43_arch_deinit();
 
-    printf("Press the \"S\" key to Start bluetooth\n");
+    dprintf("Press the \"S\" key to Start bluetooth\n");
     key_pressed = false;
     while(!key_pressed) {
         sleep_ms(1000);

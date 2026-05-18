@@ -11,17 +11,21 @@ import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SwitchCompat;
 
 public class MainActivity extends AppCompatActivity {
 
     private TextView rudderValueText;
     private TextView sailValueText;
+    private TextView packetText;
     private SeekBar rudderSeek;
     private SeekBar sailSeek;
+    private SwitchCompat enableSwitch;
     private BleManager bleManager;
 
     private int rudderDeg = 0;
     private int sailDeg = 0;
+    private int enableBit = 0;
 
     private TextView statusText;
     private Button connectButton;
@@ -32,12 +36,14 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        statusText = findViewById(R.id.statusText);
-        connectButton = findViewById(R.id.connectButton);
+        statusText      = findViewById(R.id.statusText);
+        connectButton   = findViewById(R.id.connectButton);
         rudderValueText = findViewById(R.id.rudderValueText);
-        sailValueText = findViewById(R.id.sailValueText);
-        rudderSeek = findViewById(R.id.rudderSeek);
-        sailSeek = findViewById(R.id.sailSeek);
+        sailValueText   = findViewById(R.id.sailValueText);
+        packetText      = findViewById(R.id.packetText);
+        rudderSeek      = findViewById(R.id.rudderSeek);
+        sailSeek        = findViewById(R.id.sailSeek);
+        enableSwitch    = findViewById(R.id.enableSwitch);
 
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
@@ -74,14 +80,20 @@ public class MainActivity extends AppCompatActivity {
         });
 
         rudderDeg = rudderSeek.getProgress() - 45;
-        sailDeg = sailSeek.getProgress();
+        sailDeg   = sailSeek.getProgress();
+        enableBit = enableSwitch.isChecked() ? 1 : 0;
+
+        enableSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            enableBit = isChecked ? 1 : 0;
+            sendControl(rudderDeg, sailDeg, enableBit);
+        });
 
         rudderSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 rudderDeg = progress - 45;
                 rudderValueText.setText("Rudder: " + rudderDeg + "°");
-                sendControl(rudderDeg, sailDeg);
+                sendControl(rudderDeg, sailDeg, enableBit);
             }
 
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
@@ -93,7 +105,7 @@ public class MainActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 sailDeg = progress;
                 sailValueText.setText("Sail: " + sailDeg + "°");
-                sendControl(rudderDeg, sailDeg);
+                sendControl(rudderDeg, sailDeg, enableBit);
             }
 
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
@@ -102,15 +114,22 @@ public class MainActivity extends AppCompatActivity {
 
         rudderValueText.setText("Rudder: " + (rudderSeek.getProgress() - 45) + "°");
         sailValueText.setText("Sail: " + sailSeek.getProgress() + "°");
+        updatePacketDisplay(rudderDeg, sailDeg, enableBit);
     }
 
-    private void sendControl(int rudderDeg, int sailDeg) {
-        Log.d("CTRL", "SEND rudder=" + rudderDeg + " sail=" + sailDeg);
+    private void sendControl(int rudderDeg, int sailDeg, int enableBit) {
+        Log.d("CTRL", "SEND rudder=" + rudderDeg + " sail=" + sailDeg + " enable=" + enableBit);
+        updatePacketDisplay(rudderDeg, sailDeg, enableBit);
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {
-            bleManager.sendControl(rudderDeg, sailDeg);
+            bleManager.sendControl(rudderDeg, sailDeg, enableBit);
         }
+    }
+
+    private void updatePacketDisplay(int rudderDeg, int sailDeg, int enableBit) {
+        byte[] packet = BleManager.buildPacket(rudderDeg, sailDeg, enableBit);
+        packetText.setText("Packet: " + BleManager.bytesToHex(packet));
     }
 
     @Override
