@@ -146,12 +146,25 @@ public class BleManager {
         public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic characteristic) {
             if (STATUS_UUID.equals(characteristic.getUuid())) {
                 byte[] data = characteristic.getValue();
-                if (data != null && data.length >= 4) {
-                    int sail = ((data[1] & 0xFF) << 8) | (data[0] & 0xFF);
-                    int rudder = ((data[3] & 0xFF) << 8) | (data[2] & 0xFF);
+                // TX packet: [0xFF, wind_hi, wind_lo, mainsail, rudder, jib_angle, jib_side, dropped, 0xEE]
+                if (data != null && data.length == 9
+                        && (data[0] & 0xFF) == 0xFF && (data[8] & 0xFF) == 0xEE) {
+                    int windAngle      = ((data[1] & 0xFF) << 8) | (data[2] & 0xFF);
+                    int mainsailAngle  = data[3] & 0xFF;
+                    int rudderAngle    = data[4] & 0xFF;
+                    int jibAngle       = data[5] & 0xFF;
+                    int jibSideFlag    = data[6] & 0xFF;
+                    int droppedPackets = data[7] & 0xFF;
 
                     Log.d(TAG, "STATUS raw: " + bytesToHex(data));
-                    Log.d(TAG, "STATUS parsed: sail=" + sail + " rudder=" + rudder);
+                    Log.d(TAG, "STATUS parsed: wind=" + windAngle
+                            + " mainsail=" + mainsailAngle
+                            + " rudder=" + rudderAngle
+                            + " jib=" + jibAngle
+                            + " jibSide=" + jibSideFlag
+                            + " dropped=" + droppedPackets);
+                } else if (data != null) {
+                    Log.w(TAG, "STATUS unexpected packet: " + bytesToHex(data));
                 }
             }
         }
@@ -221,29 +234,28 @@ public class BleManager {
         setState(BleConnectionState.Disconnected);
     }
 
-    // Packet format (7 bytes): [0xAA, enable, sail_lo, sail_hi, rudder_lo, rudder_hi, 0x55]
-    // enable: 0 or 1; sail: 0..90; rudder: -45..45 mapped to 0..90 on the wire
-    public static byte[] buildPacket(int rudderDeg, int sailDeg, int enableBit) {
-        int sailWire   = sailDeg;
-        int rudderWire = rudderDeg + 45;
-
+    // RX packet (7 bytes): [0xFF, radio_flag, mainsail, rudder_wire, jib_angle, jib_side, 0xEE]
+    // rudder_wire = rudderDeg + 45, mapping -45..+45 → 0..90
+    public static byte[] buildPacket(int radioFlag, int mainsailAngle,
+                                     int rudderDeg, int jibAngle, int jibSideFlag) {
         byte[] bytes = new byte[7];
-        bytes[0] = (byte) 0xAA;
-        bytes[1] = (byte) (enableBit & 0xFF);
-        bytes[2] = (byte) (sailWire & 0xFF);
-        bytes[3] = (byte) ((sailWire >> 8) & 0xFF);
-        bytes[4] = (byte) (rudderWire & 0xFF);
-        bytes[5] = (byte) ((rudderWire >> 8) & 0xFF);
-        bytes[6] = (byte) 0x55;
+        bytes[0] = (byte) 0xFF;
+        bytes[1] = (byte) (radioFlag    & 0xFF);
+        bytes[2] = (byte) (mainsailAngle & 0xFF);
+        bytes[3] = (byte) ((rudderDeg + 45) & 0xFF);
+        bytes[4] = (byte) (jibAngle    & 0xFF);
+        bytes[5] = (byte) (jibSideFlag & 0xFF);
+        bytes[6] = (byte) 0xEE;
         return bytes;
     }
 
     @SuppressLint("MissingPermission")
-    public void sendControl(int rudderDeg, int sailDeg, int enableBit) {
+    public void sendControl(int radioFlag, int mainsailAngle,
+                            int rudderDeg, int jibAngle, int jibSideFlag) {
         if (state != BleConnectionState.Connected) return;
         if (gatt == null || commandChar == null) return;
 
-        byte[] bytes = buildPacket(rudderDeg, sailDeg, enableBit);
+        byte[] bytes = buildPacket(radioFlag, mainsailAngle, rudderDeg, jibAngle, jibSideFlag);
 
         Log.d(TAG, "SEND raw: " + bytesToHex(bytes));
 

@@ -21,17 +21,32 @@
 int le_notification_enabled;
 hci_con_handle_t con_handle;
 
+// Command state (phone → pico → xbee)
 static volatile uint8_t  radio_flag      = 0;
 static volatile uint8_t  sail_cmd        = 0;
 static volatile uint8_t  rudder_cmd      = 0;
+static volatile uint8_t  jib_cmd         = 0;
+static volatile uint8_t  jib_side_cmd    = 0;
 static volatile bool     command_received = false;
 
-static uint8_t status_payload[3];
+// Telemetry state (xbee → pico → phone)
+static volatile uint16_t rx_wind_angle   = 0;
+static volatile uint8_t  rx_sail_angle   = 0;
+static volatile uint8_t  rx_rudder_angle = 0;
+static volatile uint8_t  rx_jib_angle    = 0;
+static volatile uint8_t  rx_jib_side     = 0;
+static volatile uint8_t  rx_dropped      = 0;
+
+static uint8_t status_payload[7];
 
 static void build_status_payload(void) {
-    status_payload[0] = radio_flag;
-    status_payload[1] = sail_cmd;
-    status_payload[2] = rudder_cmd;
+    status_payload[0] = (rx_wind_angle >> 8) & 0xFF;
+    status_payload[1] = rx_wind_angle & 0xFF;
+    status_payload[2] = rx_sail_angle;
+    status_payload[3] = rx_rudder_angle;
+    status_payload[4] = rx_jib_angle;
+    status_payload[5] = rx_jib_side;
+    status_payload[6] = rx_dropped;
 }
 
 static uint8_t adv_data[] = {
@@ -43,6 +58,9 @@ static const uint8_t adv_data_len = sizeof(adv_data);
 static btstack_timer_source_t heartbeat;
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
+#define XBEE_BUF_SIZE 16
+static uint8_t xbee_rx_buf[XBEE_BUF_SIZE];
+
 static void xbee_init(void) {
     uart_init(XBEE_UART, XBEE_BAUD_RATE);
     gpio_set_function(XBEE_TX_PIN, GPIO_FUNC_UART);
@@ -51,14 +69,38 @@ static void xbee_init(void) {
     uart_set_format(XBEE_UART, 8, 1, UART_PARITY_NONE);
 }
 
-static void xbee_send_command(uint8_t flag, uint8_t sail, uint8_t rudder) {
-    uint8_t frame[5];
+static void xbee_send_command(uint8_t flag, uint8_t sail, uint8_t rudder, uint8_t jib, uint8_t jib_side) {
+    uint8_t frame[7];
     frame[0] = 0xFF;
     frame[1] = flag;
     frame[2] = sail;
     frame[3] = rudder;
-    frame[4] = 0xEE;
+    frame[4] = jib;
+    frame[5] = jib_side;
+    frame[6] = 0xEE;
     uart_write_blocking(XBEE_UART, frame, sizeof(frame));
+}
+
+static void xbee_poll(void) {
+    int count = 0;
+    while (count < XBEE_BUF_SIZE && uart_is_readable(XBEE_UART)) {
+        xbee_rx_buf[count++] = uart_getc(XBEE_UART);
+    }
+    if (count < 9) return;
+    if (xbee_rx_buf[0] != 0xFF || xbee_rx_buf[8] != 0xEE) return;
+
+    rx_wind_angle   = ((uint16_t)xbee_rx_buf[1] << 8) | xbee_rx_buf[2];
+    rx_sail_angle   = xbee_rx_buf[3];
+    rx_rudder_angle = xbee_rx_buf[4];
+    rx_jib_angle    = xbee_rx_buf[5];
+    rx_jib_side     = xbee_rx_buf[6];
+    rx_dropped      = xbee_rx_buf[7];
+    dprintf("[XBee] RX wind=%u sail=%u rudder=%u jib=%u side=%u drop=%u\n",
+            rx_wind_angle, rx_sail_angle, rx_rudder_angle, rx_jib_angle, rx_jib_side, rx_dropped);
+
+    if (le_notification_enabled) {
+        att_server_request_can_send_now_event(con_handle);
+    }
 }
 
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -139,12 +181,16 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
     }
 
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef2_01_VALUE_HANDLE) {
-        if (buffer_size >= 7 && buffer[0] == 0xAA && buffer[6] == 0x55) {
-            radio_flag = buffer[1];
-            sail_cmd   = (uint8_t)little_endian_read_16(buffer, 2);
-            rudder_cmd = (uint8_t)little_endian_read_16(buffer, 4);
+        // 7-byte BLE command: FF flag sail rudder jib jib_side EE
+        if (buffer_size >= 7 && buffer[0] == 0xFF && buffer[6] == 0xEE) {
+            radio_flag   = buffer[1];
+            sail_cmd     = 90 - buffer[2];
+            rudder_cmd   = buffer[3];
+            jib_cmd      = 90 - buffer[4];
+            jib_side_cmd = buffer[5] ? 0 : 1;
             command_received = true;
-            dprintf("[BLE] cmd flag=%u sail=%u rudder=%u\n", radio_flag, sail_cmd, rudder_cmd);
+            dprintf("[BLE] cmd flag=%u sail=%u rudder=%u jib=%u side=%u\n",
+                    radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
 
             if (le_notification_enabled) {
                 att_server_request_can_send_now_event(con_handle);
@@ -160,9 +206,12 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
     static uint32_t counter = 0;
     counter++;
 
+    xbee_poll();
+
     if (command_received) {
-        xbee_send_command(radio_flag, sail_cmd, rudder_cmd);
-        dprintf("[XBee] Sent flag=%u sail=%u rudder=%u\n", radio_flag, sail_cmd, rudder_cmd);
+        xbee_send_command(radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+        dprintf("[XBee] Sent flag=%u sail=%u rudder=%u jib=%u side=%u\n",
+                radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
     }
 
     if (counter % 10 == 0) {

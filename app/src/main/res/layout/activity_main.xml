@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -8,7 +9,10 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:gravity="center_horizontal"
-        android:padding="24dp">
+        android:paddingTop="64dp"
+        android:paddingBottom="24dp"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp">
 
         <!-- Title -->
         <TextView
@@ -18,15 +22,6 @@
             android:text="Control Panel"
             android:textSize="28sp"
             android:textStyle="bold"
-            android:layout_marginBottom="16dp" />
-
-        <!-- Image -->
-        <ImageView
-            android:id="@+id/logoImage"
-            android:layout_width="150dp"
-            android:layout_height="150dp"
-            android:src="@drawable/boat"
-            android:contentDescription="logo"
             android:layout_marginBottom="16dp" />
 
         <!-- BLE status -->
@@ -45,14 +40,33 @@
             android:text="Connect"
             android:layout_marginBottom="24dp" />
 
-        <!-- Enable toggle -->
+        <!-- Radio control toggle -->
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/enableSwitch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Enable"
+            android:text="Radio Control"
             android:textSize="20sp"
             android:checked="false"
+            android:layout_marginBottom="24dp" />
+
+        <!-- Mainsail -->
+        <TextView
+            android:id="@+id/sailValueText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Mainsail: 0°"
+            android:textSize="20sp"
+            android:layout_marginBottom="8dp" />
+
+        <SeekBar
+            android:id="@+id/sailSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
+            android:max="90"
+            android:progress="0"
             android:layout_marginBottom="24dp" />
 
         <!-- Rudder -->
@@ -68,24 +82,61 @@
             android:id="@+id/rudderSeek"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
             android:max="90"
             android:progress="45"
             android:layout_marginBottom="24dp" />
 
-        <!-- Sail -->
+        <!-- Jib side -->
         <TextView
-            android:id="@+id/sailValueText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Sail: 0°"
+            android:text="Jib Side:"
             android:textSize="20sp"
             android:layout_marginBottom="8dp" />
 
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/jibSideToggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:singleSelection="true"
+            app:checkedButton="@id/btnPort"
+            android:layout_marginBottom="16dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPort"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="PORT" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStbd"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="STBD" />
+
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <!-- Jib angle -->
+        <TextView
+            android:id="@+id/jibAngleText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Jib Angle: 10°"
+            android:textSize="20sp"
+            android:layout_marginBottom="8dp" />
+
+        <!-- SeekBar max=70 so that progress+10 gives range 10..80 -->
         <SeekBar
-            android:id="@+id/sailSeek"
+            android:id="@+id/jibAngleSeek"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:max="90"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
+            android:max="70"
             android:progress="0"
             android:layout_marginBottom="32dp" />
 

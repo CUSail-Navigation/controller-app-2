@@ -13,19 +13,26 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 
+import com.google.android.material.button.MaterialButtonToggleGroup;
+
 public class MainActivity extends AppCompatActivity {
 
-    private TextView rudderValueText;
     private TextView sailValueText;
+    private TextView rudderValueText;
+    private TextView jibAngleText;
     private TextView packetText;
-    private SeekBar rudderSeek;
     private SeekBar sailSeek;
+    private SeekBar rudderSeek;
+    private SeekBar jibAngleSeek;
     private SwitchCompat enableSwitch;
+    private MaterialButtonToggleGroup jibSideToggle;
     private BleManager bleManager;
 
-    private int rudderDeg = 0;
-    private int sailDeg = 0;
-    private int enableBit = 0;
+    private int sailDeg    = 0;
+    private int rudderDeg  = 0;   // displayed as -45..+45; wire value = rudderDeg + 45
+    private int jibAngle   = 10;  // 10..80
+    private int jibSide    = 0;   // 0 = port, 1 = starboard
+    private int radioFlag  = 0;   // 0 = Jetson control, 1 = radio control
 
     private TextView statusText;
     private Button connectButton;
@@ -36,14 +43,17 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        statusText      = findViewById(R.id.statusText);
-        connectButton   = findViewById(R.id.connectButton);
+        statusText    = findViewById(R.id.statusText);
+        connectButton = findViewById(R.id.connectButton);
+        sailValueText = findViewById(R.id.sailValueText);
         rudderValueText = findViewById(R.id.rudderValueText);
-        sailValueText   = findViewById(R.id.sailValueText);
-        packetText      = findViewById(R.id.packetText);
-        rudderSeek      = findViewById(R.id.rudderSeek);
-        sailSeek        = findViewById(R.id.sailSeek);
-        enableSwitch    = findViewById(R.id.enableSwitch);
+        jibAngleText  = findViewById(R.id.jibAngleText);
+        packetText    = findViewById(R.id.packetText);
+        sailSeek      = findViewById(R.id.sailSeek);
+        rudderSeek    = findViewById(R.id.rudderSeek);
+        jibAngleSeek  = findViewById(R.id.jibAngleSeek);
+        enableSwitch  = findViewById(R.id.enableSwitch);
+        jibSideToggle = findViewById(R.id.jibSideToggle);
 
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
@@ -79,13 +89,34 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        rudderDeg = rudderSeek.getProgress() - 45;
+        // Init state from widget defaults
         sailDeg   = sailSeek.getProgress();
-        enableBit = enableSwitch.isChecked() ? 1 : 0;
+        rudderDeg = rudderSeek.getProgress() - 45;
+        jibAngle  = jibAngleSeek.getProgress() + 10;
+        jibSide   = 0;
+        radioFlag = enableSwitch.isChecked() ? 1 : 0;
 
-        enableSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            enableBit = isChecked ? 1 : 0;
-            sendControl(rudderDeg, sailDeg, enableBit);
+        enableSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+            radioFlag = isChecked ? 1 : 0;
+            sendControl();
+        });
+
+        jibSideToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                jibSide = (checkedId == R.id.btnStbd) ? 1 : 0;
+                sendControl();
+            }
+        });
+
+        sailSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                sailDeg = progress;
+                sailValueText.setText("Mainsail: " + sailDeg + "°");
+                sendControl();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
         });
 
         rudderSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -93,42 +124,47 @@ public class MainActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 rudderDeg = progress - 45;
                 rudderValueText.setText("Rudder: " + rudderDeg + "°");
-                sendControl(rudderDeg, sailDeg, enableBit);
+                sendControl();
             }
-
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
             @Override public void onStopTrackingTouch(SeekBar seekBar) { }
         });
 
-        sailSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        jibAngleSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                sailDeg = progress;
-                sailValueText.setText("Sail: " + sailDeg + "°");
-                sendControl(rudderDeg, sailDeg, enableBit);
+                jibAngle = progress + 10;
+                jibAngleText.setText("Jib Angle: " + jibAngle + "°");
+                sendControl();
             }
-
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
             @Override public void onStopTrackingTouch(SeekBar seekBar) { }
         });
 
-        rudderValueText.setText("Rudder: " + (rudderSeek.getProgress() - 45) + "°");
-        sailValueText.setText("Sail: " + sailSeek.getProgress() + "°");
-        updatePacketDisplay(rudderDeg, sailDeg, enableBit);
+        // Set initial display text
+        sailValueText.setText("Mainsail: " + sailDeg + "°");
+        rudderValueText.setText("Rudder: " + rudderDeg + "°");
+        jibAngleText.setText("Jib Angle: " + jibAngle + "°");
+        updatePacketDisplay();
     }
 
-    private void sendControl(int rudderDeg, int sailDeg, int enableBit) {
-        Log.d("CTRL", "SEND rudder=" + rudderDeg + " sail=" + sailDeg + " enable=" + enableBit);
-        updatePacketDisplay(rudderDeg, sailDeg, enableBit);
+    private void sendControl() {
+        Log.d("CTRL", "radioFlag=" + radioFlag
+                + " sail=" + sailDeg
+                + " rudder=" + rudderDeg
+                + " jibAngle=" + jibAngle
+                + " jibSide=" + jibSide);
+
+        updatePacketDisplay();
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {
-            bleManager.sendControl(rudderDeg, sailDeg, enableBit);
+            bleManager.sendControl(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
         }
     }
 
-    private void updatePacketDisplay(int rudderDeg, int sailDeg, int enableBit) {
-        byte[] packet = BleManager.buildPacket(rudderDeg, sailDeg, enableBit);
+    private void updatePacketDisplay() {
+        byte[] packet = BleManager.buildPacket(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
         packetText.setText("Packet: " + BleManager.bytesToHex(packet));
     }
 
