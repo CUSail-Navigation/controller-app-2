@@ -235,7 +235,7 @@ public class BleManager {
     }
 
     // RX packet (7 bytes): [0xFF, radio_flag, mainsail, rudder_wire, jib_angle, jib_side, 0xEE]
-    // rudder_wire = rudderDeg + 45, mapping -45..+45 → 0..90
+    // mainsail/jib_angle: 0..90; rudder_wire = rudderDeg + 45, mapping -45..+45 → 0..90
     public static byte[] buildPacket(int radioFlag, int mainsailAngle,
                                      int rudderDeg, int jibAngle, int jibSideFlag) {
         byte[] bytes = new byte[7];

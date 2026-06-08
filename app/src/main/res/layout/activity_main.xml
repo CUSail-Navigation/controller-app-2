@@ -9,6 +9,8 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:gravity="center_horizontal"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:paddingTop="64dp"
         android:paddingBottom="24dp"
         android:paddingStart="24dp"
@@ -24,31 +26,54 @@
             android:textStyle="bold"
             android:layout_marginBottom="16dp" />
 
-        <!-- BLE status -->
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="wrap_content"
+        <!-- BLE status + connect (left) | Radio control (right) -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Status: Disconnected"
-            android:textSize="16sp"
-            android:layout_marginBottom="12dp" />
+            android:orientation="horizontal"
+            android:layout_marginBottom="60dp">
 
-        <Button
-            android:id="@+id/connectButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Connect"
-            android:layout_marginBottom="24dp" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
 
-        <!-- Radio control toggle -->
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/enableSwitch"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Radio Control"
-            android:textSize="20sp"
-            android:checked="false"
-            android:layout_marginBottom="24dp" />
+                <TextView
+                    android:id="@+id/statusText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Status: Disconnected"
+                    android:textSize="16sp"
+                    android:layout_marginBottom="8dp" />
+
+                <Button
+                    android:id="@+id/connectButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Connect" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="24dp"
+                android:gravity="center">
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/enableSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Radio Control"
+                    android:textSize="15sp"
+                    android:checked="false" />
+
+            </LinearLayout>
+
+        </LinearLayout>
 
         <!-- Mainsail -->
         <TextView
@@ -65,9 +90,95 @@
             android:layout_height="wrap_content"
             android:paddingTop="16dp"
             android:paddingBottom="16dp"
+            android:thumb="@drawable/seekbar_thumb"
+            android:thumbTint="?attr/colorPrimary"
+            android:progressDrawable="@drawable/seekbar_track"
+            android:progressTint="?attr/colorPrimary"
+            android:progressBackgroundTint="?attr/colorSurfaceVariant"
             android:max="90"
             android:progress="0"
             android:layout_marginBottom="24dp" />
+
+        <!-- Jib angle label centered, Link checkbox pinned to the right -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="-12dp">
+
+            <TextView
+                android:id="@+id/jibAngleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerHorizontal="true"
+                android:text="Jib Angle: 0°"
+                android:textSize="20sp" />
+
+            <CheckBox
+                android:id="@+id/tandemCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:text="Match"
+                android:textSize="13sp"
+                android:checked="true" />
+
+        </RelativeLayout>
+
+        <SeekBar
+            android:id="@+id/jibAngleSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
+            android:thumb="@drawable/seekbar_thumb"
+            android:thumbTint="?attr/colorPrimary"
+            android:progressDrawable="@drawable/seekbar_track"
+            android:progressTint="?attr/colorPrimary"
+            android:progressBackgroundTint="?attr/colorSurfaceVariant"
+            android:max="90"
+            android:progress="0"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Jib side label + toggle on one line -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="24dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Jib Side:"
+                android:textSize="20sp"
+                android:layout_marginEnd="12dp" />
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/jibSideToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:singleSelection="true"
+                app:checkedButton="@id/btnPort">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPort"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="PORT" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStbd"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="STBD" />
+
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        </LinearLayout>
 
         <!-- Rudder -->
         <TextView
@@ -84,61 +195,81 @@
             android:layout_height="wrap_content"
             android:paddingTop="16dp"
             android:paddingBottom="16dp"
+            android:thumb="@drawable/seekbar_thumb"
+            android:thumbTint="?attr/colorPrimary"
+            android:progressDrawable="@drawable/seekbar_track"
+            android:progressTint="?attr/colorPrimary"
+            android:progressBackgroundTint="?attr/colorSurfaceVariant"
             android:max="90"
             android:progress="45"
-            android:layout_marginBottom="24dp" />
-
-        <!-- Jib side -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Jib Side:"
-            android:textSize="20sp"
             android:layout_marginBottom="8dp" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
-            android:id="@+id/jibSideToggle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:singleSelection="true"
-            app:checkedButton="@id/btnPort"
-            android:layout_marginBottom="16dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPort"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="PORT" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStbd"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="STBD" />
-
-        </com.google.android.material.button.MaterialButtonToggleGroup>
-
-        <!-- Jib angle -->
-        <TextView
-            android:id="@+id/jibAngleText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Jib Angle: 10°"
-            android:textSize="20sp"
-            android:layout_marginBottom="8dp" />
-
-        <!-- SeekBar max=70 so that progress+10 gives range 10..80 -->
-        <SeekBar
-            android:id="@+id/jibAngleSeek"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:paddingBottom="16dp"
-            android:max="70"
-            android:progress="0"
-            android:layout_marginBottom="32dp" />
+            android:orientation="horizontal"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingBottom="4dp"
+            android:layout_marginBottom="32dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/rudderDec5Btn"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="76dp"
+                android:layout_weight="1"
+                android:text="&lt;&lt;"
+                android:textSize="18sp"
+                android:minWidth="0dp"
+                android:layout_marginEnd="6dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/rudderDecBtn"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="76dp"
+                android:layout_weight="1"
+                android:text="&lt;"
+                android:textSize="24sp"
+                android:minWidth="0dp"
+                android:layout_marginEnd="6dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/rudderZeroBtn"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="76dp"
+                android:layout_weight="1"
+                android:text="0"
+                android:textSize="24sp"
+                android:minWidth="0dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/rudderIncBtn"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="76dp"
+                android:layout_weight="1"
+                android:text="&gt;"
+                android:textSize="24sp"
+                android:minWidth="0dp"
+                android:layout_marginStart="6dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/rudderInc5Btn"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="76dp"
+                android:layout_weight="1"
+                android:text="&gt;&gt;"
+                android:textSize="18sp"
+                android:minWidth="0dp"
+                android:layout_marginStart="6dp" />
+
+        </LinearLayout>
 
         <!-- Live packet display -->
         <TextView

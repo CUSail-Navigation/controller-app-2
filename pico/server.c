@@ -15,7 +15,7 @@
 
 #define XBEE_UART        uart1
 #define XBEE_BAUD_RATE   9600
-#define XBEE_TX_PIN    4 
+#define XBEE_TX_PIN    4
 #define XBEE_RX_PIN    5  
 
 int le_notification_enabled;
@@ -187,7 +187,7 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
             sail_cmd     = 90 - buffer[2];
             rudder_cmd   = buffer[3];
             jib_cmd      = 90 - buffer[4];
-            jib_side_cmd = buffer[5] ? 0 : 1;
+            jib_side_cmd = buffer[5] ? 1 : 0;
             command_received = true;
             dprintf("[BLE] cmd flag=%u sail=%u rudder=%u jib=%u side=%u\n",
                     radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);

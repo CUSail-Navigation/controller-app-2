@@ -5,6 +5,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.Button;
+import android.widget.CheckBox;
+import com.google.android.material.button.MaterialButton;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -25,14 +27,15 @@ public class MainActivity extends AppCompatActivity {
     private SeekBar rudderSeek;
     private SeekBar jibAngleSeek;
     private SwitchCompat enableSwitch;
+    private CheckBox tandemCheckBox;
     private MaterialButtonToggleGroup jibSideToggle;
     private BleManager bleManager;
 
-    private int sailDeg    = 0;
-    private int rudderDeg  = 0;   // displayed as -45..+45; wire value = rudderDeg + 45
-    private int jibAngle   = 10;  // 10..80
-    private int jibSide    = 0;   // 0 = port, 1 = starboard
-    private int radioFlag  = 0;   // 0 = Jetson control, 1 = radio control
+    private int sailDeg   = 0;
+    private int rudderDeg = 0;  // displayed as -45..+45; wire value = rudderDeg + 45
+    private int jibAngle  = 0;  // 0..  90
+    private int jibSide   = 0;  // 0 = port, 1 = starboard
+    private int radioFlag = 0;  // 0 = Jetson control, 1 = radio control
 
     private TextView statusText;
     private Button connectButton;
@@ -43,17 +46,35 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        statusText    = findViewById(R.id.statusText);
-        connectButton = findViewById(R.id.connectButton);
-        sailValueText = findViewById(R.id.sailValueText);
+        statusText      = findViewById(R.id.statusText);
+        connectButton   = findViewById(R.id.connectButton);
+        sailValueText   = findViewById(R.id.sailValueText);
         rudderValueText = findViewById(R.id.rudderValueText);
-        jibAngleText  = findViewById(R.id.jibAngleText);
-        packetText    = findViewById(R.id.packetText);
-        sailSeek      = findViewById(R.id.sailSeek);
-        rudderSeek    = findViewById(R.id.rudderSeek);
-        jibAngleSeek  = findViewById(R.id.jibAngleSeek);
-        enableSwitch  = findViewById(R.id.enableSwitch);
-        jibSideToggle = findViewById(R.id.jibSideToggle);
+        jibAngleText    = findViewById(R.id.jibAngleText);
+        packetText      = findViewById(R.id.packetText);
+        sailSeek        = findViewById(R.id.sailSeek);
+        rudderSeek      = findViewById(R.id.rudderSeek);
+        jibAngleSeek    = findViewById(R.id.jibAngleSeek);
+        enableSwitch    = findViewById(R.id.enableSwitch);
+        tandemCheckBox  = findViewById(R.id.tandemCheckBox);
+        jibSideToggle   = findViewById(R.id.jibSideToggle);
+
+        MaterialButton rudderDec5Btn = findViewById(R.id.rudderDec5Btn);
+        MaterialButton rudderDecBtn  = findViewById(R.id.rudderDecBtn);
+        MaterialButton rudderZeroBtn = findViewById(R.id.rudderZeroBtn);
+        MaterialButton rudderIncBtn  = findViewById(R.id.rudderIncBtn);
+        MaterialButton rudderInc5Btn = findViewById(R.id.rudderInc5Btn);
+
+        rudderDec5Btn.setOnClickListener(v ->
+                rudderSeek.setProgress(Math.max(0, rudderSeek.getProgress() - 5)));
+        rudderDecBtn.setOnClickListener(v ->
+                rudderSeek.setProgress(Math.max(0, rudderSeek.getProgress() - 1)));
+        rudderZeroBtn.setOnClickListener(v ->
+                rudderSeek.setProgress(45));
+        rudderIncBtn.setOnClickListener(v ->
+                rudderSeek.setProgress(Math.min(90, rudderSeek.getProgress() + 1)));
+        rudderInc5Btn.setOnClickListener(v ->
+                rudderSeek.setProgress(Math.min(90, rudderSeek.getProgress() + 5)));
 
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
@@ -92,7 +113,7 @@ public class MainActivity extends AppCompatActivity {
         // Init state from widget defaults
         sailDeg   = sailSeek.getProgress();
         rudderDeg = rudderSeek.getProgress() - 45;
-        jibAngle  = jibAngleSeek.getProgress() + 10;
+        jibAngle  = jibAngleSeek.getProgress();
         jibSide   = 0;
         radioFlag = enableSwitch.isChecked() ? 1 : 0;
 
@@ -113,6 +134,11 @@ public class MainActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 sailDeg = progress;
                 sailValueText.setText("Mainsail: " + sailDeg + "°");
+                // Sync jib when user drags mainsail and tandem is enabled.
+                // Setting jib progress fires its listener with fromUser=false, so no recursion.
+                if (fromUser && tandemCheckBox.isChecked()) {
+                    jibAngleSeek.setProgress(progress);
+                }
                 sendControl();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
@@ -133,8 +159,12 @@ public class MainActivity extends AppCompatActivity {
         jibAngleSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                jibAngle = progress + 10;
+                jibAngle = progress;
                 jibAngleText.setText("Jib Angle: " + jibAngle + "°");
+                // Sync mainsail when user drags jib and tandem is enabled.
+                if (fromUser && tandemCheckBox.isChecked()) {
+                    sailSeek.setProgress(progress);
+                }
                 sendControl();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
