@@ -180,14 +180,31 @@
 
         </LinearLayout>
 
-        <!-- Rudder -->
-        <TextView
-            android:id="@+id/rudderValueText"
-            android:layout_width="wrap_content"
+        <!-- Rudder label + Sticky checkbox -->
+        <RelativeLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Rudder: 0°"
-            android:textSize="20sp"
-            android:layout_marginBottom="8dp" />
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:id="@+id/rudderValueText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Rudder: 0°"
+                android:textSize="20sp"
+                android:layout_centerVertical="true" />
+
+            <CheckBox
+                android:id="@+id/stickyCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:text="Sticky"
+                android:textSize="13sp"
+                android:checked="true" />
+
+        </RelativeLayout>
 
         <SeekBar
             android:id="@+id/rudderSeek"
@@ -200,8 +217,8 @@
             android:progressDrawable="@drawable/seekbar_track"
             android:progressTint="?attr/colorPrimary"
             android:progressBackgroundTint="?attr/colorSurfaceVariant"
-            android:max="90"
-            android:progress="45"
+            android:max="50"
+            android:progress="25"
             android:layout_marginBottom="8dp" />
 
         <LinearLayout

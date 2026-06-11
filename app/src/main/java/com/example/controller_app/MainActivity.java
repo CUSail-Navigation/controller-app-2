@@ -28,6 +28,7 @@ public class MainActivity extends AppCompatActivity {
     private SeekBar jibAngleSeek;
     private SwitchCompat enableSwitch;
     private CheckBox tandemCheckBox;
+    private CheckBox stickyCheckBox;
     private MaterialButtonToggleGroup jibSideToggle;
     private BleManager bleManager;
 
@@ -57,6 +58,7 @@ public class MainActivity extends AppCompatActivity {
         jibAngleSeek    = findViewById(R.id.jibAngleSeek);
         enableSwitch    = findViewById(R.id.enableSwitch);
         tandemCheckBox  = findViewById(R.id.tandemCheckBox);
+        stickyCheckBox  = findViewById(R.id.stickyCheckBox);
         jibSideToggle   = findViewById(R.id.jibSideToggle);
 
         MaterialButton rudderDec5Btn = findViewById(R.id.rudderDec5Btn);
@@ -70,11 +72,11 @@ public class MainActivity extends AppCompatActivity {
         rudderDecBtn.setOnClickListener(v ->
                 rudderSeek.setProgress(Math.max(0, rudderSeek.getProgress() - 1)));
         rudderZeroBtn.setOnClickListener(v ->
-                rudderSeek.setProgress(45));
+                rudderSeek.setProgress(25));
         rudderIncBtn.setOnClickListener(v ->
-                rudderSeek.setProgress(Math.min(90, rudderSeek.getProgress() + 1)));
+                rudderSeek.setProgress(Math.min(50, rudderSeek.getProgress() + 1)));
         rudderInc5Btn.setOnClickListener(v ->
-                rudderSeek.setProgress(Math.min(90, rudderSeek.getProgress() + 5)));
+                rudderSeek.setProgress(Math.min(50, rudderSeek.getProgress() + 5)));
 
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
@@ -112,7 +114,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Init state from widget defaults
         sailDeg   = sailSeek.getProgress();
-        rudderDeg = rudderSeek.getProgress() - 45;
+        rudderDeg = rudderSeek.getProgress() - 25;
         jibAngle  = jibAngleSeek.getProgress();
         jibSide   = 0;
         radioFlag = enableSwitch.isChecked() ? 1 : 0;
@@ -148,12 +150,16 @@ public class MainActivity extends AppCompatActivity {
         rudderSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                rudderDeg = progress - 45;
+                rudderDeg = progress - 25;
                 rudderValueText.setText("Rudder: " + rudderDeg + "°");
                 sendControl();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                if (stickyCheckBox.isChecked()) {
+                    rudderSeek.setProgress(25);
+                }
+            }
         });
 
         jibAngleSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
