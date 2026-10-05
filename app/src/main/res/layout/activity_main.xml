@@ -217,8 +217,8 @@
             android:progressDrawable="@drawable/seekbar_track"
             android:progressTint="?attr/colorPrimary"
             android:progressBackgroundTint="?attr/colorSurfaceVariant"
-            android:max="50"
-            android:progress="25"
+            android:max="90"
+            android:progress="45"
             android:layout_marginBottom="8dp" />
 
         <LinearLayout

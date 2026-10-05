@@ -72,11 +72,11 @@ public class MainActivity extends AppCompatActivity {
         rudderDecBtn.setOnClickListener(v ->
                 rudderSeek.setProgress(Math.max(0, rudderSeek.getProgress() - 1)));
         rudderZeroBtn.setOnClickListener(v ->
-                rudderSeek.setProgress(25));
+                rudderSeek.setProgress(45));
         rudderIncBtn.setOnClickListener(v ->
-                rudderSeek.setProgress(Math.min(50, rudderSeek.getProgress() + 1)));
+                rudderSeek.setProgress(Math.min(90, rudderSeek.getProgress() + 1)));
         rudderInc5Btn.setOnClickListener(v ->
-                rudderSeek.setProgress(Math.min(50, rudderSeek.getProgress() + 5)));
+                rudderSeek.setProgress(Math.min(90, rudderSeek.getProgress() + 5)));
 
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
@@ -114,7 +114,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Init state from widget defaults
         sailDeg   = sailSeek.getProgress();
-        rudderDeg = rudderSeek.getProgress() - 25;
+        rudderDeg = rudderSeek.getProgress() - 45;
         jibAngle  = jibAngleSeek.getProgress();
         jibSide   = 0;
         radioFlag = enableSwitch.isChecked() ? 1 : 0;
@@ -150,14 +150,14 @@ public class MainActivity extends AppCompatActivity {
         rudderSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                rudderDeg = progress - 25;
+                rudderDeg = progress - 45;
                 rudderValueText.setText("Rudder: " + rudderDeg + "°");
                 sendControl();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 if (stickyCheckBox.isChecked()) {
-                    rudderSeek.setProgress(25);
+                    rudderSeek.setProgress(45);
                 }
             }
         });
@@ -195,12 +195,12 @@ public class MainActivity extends AppCompatActivity {
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {
-            bleManager.sendControl(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
+            bleManager.sendControl(radioFlag, 90 - sailDeg, rudderDeg, 90 - jibAngle, jibSide);
         }
     }
 
     private void updatePacketDisplay() {
-        byte[] packet = BleManager.buildPacket(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
+        byte[] packet = BleManager.buildPacket(radioFlag, 90 - sailDeg, rudderDeg, 90 - jibAngle, jibSide);
         packetText.setText("Packet: " + BleManager.bytesToHex(packet));
     }
 
