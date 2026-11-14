@@ -13,7 +13,6 @@ import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.SwitchCompat;
 
 import com.google.android.material.button.MaterialButtonToggleGroup;
 
@@ -26,7 +25,8 @@ public class MainActivity extends AppCompatActivity {
     private SeekBar sailSeek;
     private SeekBar rudderSeek;
     private SeekBar jibAngleSeek;
-    private SwitchCompat enableSwitch;
+    private SeekBar radioFlagSeek;
+    private TextView radioFlagText;
     private CheckBox tandemCheckBox;
     private CheckBox stickyCheckBox;
     private MaterialButtonToggleGroup jibSideToggle;
@@ -36,7 +36,7 @@ public class MainActivity extends AppCompatActivity {
     private int rudderDeg = 0;  // displayed as -45..+45; wire value = rudderDeg + 45
     private int jibAngle  = 0;  // 0..  90
     private int jibSide   = 0;  // 0 = port, 1 = starboard
-    private int radioFlag = 0;  // 0 = Jetson control, 1 = radio control
+    private int radioFlag = 0;  // 0, 1, or 2 (sent as packet byte 1)
 
     private TextView statusText;
     private Button connectButton;
@@ -56,7 +56,8 @@ public class MainActivity extends AppCompatActivity {
         sailSeek        = findViewById(R.id.sailSeek);
         rudderSeek      = findViewById(R.id.rudderSeek);
         jibAngleSeek    = findViewById(R.id.jibAngleSeek);
-        enableSwitch    = findViewById(R.id.enableSwitch);
+        radioFlagSeek   = findViewById(R.id.radioFlagSeek);
+        radioFlagText   = findViewById(R.id.radioFlagText);
         tandemCheckBox  = findViewById(R.id.tandemCheckBox);
         stickyCheckBox  = findViewById(R.id.stickyCheckBox);
         jibSideToggle   = findViewById(R.id.jibSideToggle);
@@ -117,11 +118,18 @@ public class MainActivity extends AppCompatActivity {
         rudderDeg = rudderSeek.getProgress() - 45;
         jibAngle  = jibAngleSeek.getProgress();
         jibSide   = 0;
-        radioFlag = enableSwitch.isChecked() ? 1 : 0;
+        radioFlag = radioFlagSeek.getProgress();
+        radioFlagText.setText("Radio Flag: " + radioFlag);
 
-        enableSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
-            radioFlag = isChecked ? 1 : 0;
-            sendControl();
+        radioFlagSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                radioFlag = progress;
+                radioFlagText.setText("Radio Flag: " + radioFlag);
+                sendControl();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
         jibSideToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {

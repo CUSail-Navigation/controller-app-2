@@ -61,15 +61,57 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="24dp"
-                android:gravity="center">
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
 
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/enableSwitch"
+                <TextView
+                    android:id="@+id/radioFlagText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Radio Control"
-                    android:textSize="15sp"
-                    android:checked="false" />
+                    android:text="Radio Flag: 0"
+                    android:textSize="15sp" />
+
+                <SeekBar
+                    android:id="@+id/radioFlagSeek"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
+                    android:thumb="@drawable/seekbar_thumb"
+                    android:thumbTint="?attr/colorPrimary"
+                    android:progressDrawable="@drawable/seekbar_track"
+                    android:progressTint="?attr/colorPrimary"
+                    android:progressBackgroundTint="?attr/colorSurfaceVariant"
+                    android:max="2"
+                    android:progress="0" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="start"
+                        android:text="0" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="1" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="end"
+                        android:text="2" />
+
+                </LinearLayout>
 
             </LinearLayout>
 
