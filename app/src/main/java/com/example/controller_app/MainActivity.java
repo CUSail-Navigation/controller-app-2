@@ -119,13 +119,13 @@ public class MainActivity extends AppCompatActivity {
         jibAngle  = jibAngleSeek.getProgress();
         jibSide   = 0;
         radioFlag = radioFlagSeek.getProgress();
-        radioFlagText.setText("Radio Flag: " + radioFlag);
+        radioFlagText.setText("Control Mode");
 
         radioFlagSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 radioFlag = progress;
-                radioFlagText.setText("Radio Flag: " + radioFlag);
+                radioFlagText.setText("Control Mode");
                 sendControl();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
@@ -203,12 +203,12 @@ public class MainActivity extends AppCompatActivity {
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {
-            bleManager.sendControl(radioFlag, 90 - sailDeg, rudderDeg, 90 - jibAngle, jibSide);
+            bleManager.sendControl(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
         }
     }
 
     private void updatePacketDisplay() {
-        byte[] packet = BleManager.buildPacket(radioFlag, 90 - sailDeg, rudderDeg, 90 - jibAngle, jibSide);
+        byte[] packet = BleManager.buildPacket(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
         packetText.setText("Packet: " + BleManager.bytesToHex(packet));
     }
 
