@@ -18,8 +18,17 @@
 #define XBEE_TX_PIN    4
 #define XBEE_RX_PIN    5  
 
-int le_notification_enabled;
-hci_con_handle_t con_handle;
+// One slot per connected phone.
+#define MAX_CLIENTS MAX_NR_HCI_CONNECTIONS
+
+typedef struct {
+    hci_con_handle_t con_handle;    // HCI_CON_HANDLE_INVALID when the slot is free
+    bool notify_enabled;            // phone subscribed to status notifications
+    bool send_pending;              // a can-send-now request is already queued
+    btstack_context_callback_registration_t send_request;
+} client_t;
+
+static client_t clients[MAX_CLIENTS];
 
 // Command state (phone → pico → xbee)
 static volatile uint8_t  radio_flag      = 0;
@@ -54,6 +63,57 @@ static uint8_t adv_data[] = {
     0x0A, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME, 'b','o','a','t','_','c','t','r','l',
 };
 static const uint8_t adv_data_len = sizeof(adv_data);
+
+static void clients_init(void) {
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        clients[i].con_handle = HCI_CON_HANDLE_INVALID;
+        clients[i].notify_enabled = false;
+        clients[i].send_pending = false;
+    }
+}
+
+static client_t *client_find(hci_con_handle_t handle) {
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].con_handle == handle) return &clients[i];
+    }
+    return NULL;
+}
+
+static int clients_connected(void) {
+    int n = 0;
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].con_handle != HCI_CON_HANDLE_INVALID) n++;
+    }
+    return n;
+}
+
+// Called by BTstack when this client's connection can take a notification.
+static void client_can_send_now(void *context) {
+    client_t *c = (client_t *)context;
+    c->send_pending = false;
+    if (c->con_handle == HCI_CON_HANDLE_INVALID || !c->notify_enabled) return;
+    build_status_payload();
+    att_server_notify(c->con_handle,
+        ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_VALUE_HANDLE,
+        status_payload, sizeof(status_payload));
+}
+
+// Queue a status notification to every subscribed phone.
+static void notify_all_clients(void) {
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        client_t *c = &clients[i];
+        if (c->con_handle == HCI_CON_HANDLE_INVALID || !c->notify_enabled || c->send_pending) continue;
+        c->send_pending = true;
+        c->send_request.callback = &client_can_send_now;
+        c->send_request.context = c;
+        att_server_request_to_send_notification(&c->send_request, c->con_handle);
+    }
+}
+
+// The controller stops advertising when a phone connects; restart it while a slot is free.
+static void update_advertising(void) {
+    gap_advertisements_enable(clients_connected() < MAX_CLIENTS ? 1 : 0);
+}
 
 static btstack_timer_source_t heartbeat;
 static btstack_packet_callback_registration_t hci_event_callback_registration;
@@ -98,9 +158,7 @@ static void xbee_poll(void) {
     dprintf("[XBee] RX wind=%u sail=%u rudder=%u jib=%u side=%u drop=%u\n",
             rx_wind_angle, rx_sail_angle, rx_rudder_angle, rx_jib_angle, rx_jib_side, rx_dropped);
 
-    if (le_notification_enabled) {
-        att_server_request_can_send_now_event(con_handle);
-    }
+    notify_all_clients();
 }
 
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -127,20 +185,35 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             gap_advertisements_enable(1);
             break;
 
-        case HCI_EVENT_DISCONNECTION_COMPLETE:
-            le_notification_enabled = 0;
-            gap_advertisements_enable(1);
-            dprintf("[BLE] Disconnected\n");
-            break;
-
-        case ATT_EVENT_CAN_SEND_NOW:
-            if (le_notification_enabled) {
-                build_status_payload();
-                att_server_notify(con_handle,
-                    ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_VALUE_HANDLE,
-                    status_payload, sizeof(status_payload));
+        case ATT_EVENT_CONNECTED: {
+            hci_con_handle_t handle = att_event_connected_get_handle(packet);
+            client_t *c = client_find(HCI_CON_HANDLE_INVALID);  // first free slot
+            if (c == NULL) {
+                // Shouldn't happen: advertising is off when full. Drop the extra phone.
+                dprintf("[BLE] Connection 0x%04x rejected, no free slot\n", handle);
+                gap_disconnect(handle);
+                break;
             }
+            c->con_handle = handle;
+            c->notify_enabled = false;
+            c->send_pending = false;
+            dprintf("[BLE] Connected 0x%04x (%d/%d phones)\n", handle, clients_connected(), MAX_CLIENTS);
+            update_advertising();
             break;
+        }
+
+        case HCI_EVENT_DISCONNECTION_COMPLETE: {
+            hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
+            client_t *c = client_find(handle);
+            if (c != NULL) {
+                c->con_handle = HCI_CON_HANDLE_INVALID;
+                c->notify_enabled = false;
+                c->send_pending = false;
+            }
+            dprintf("[BLE] Disconnected 0x%04x (%d/%d phones)\n", handle, clients_connected(), MAX_CLIENTS);
+            update_advertising();
+            break;
+        }
 
         default:
             break;
@@ -167,15 +240,16 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
     UNUSED(offset);
 
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_CLIENT_CONFIGURATION_HANDLE) {
-        le_notification_enabled =
+        client_t *c = client_find(connection_handle);
+        if (c == NULL) return 0;
+        c->notify_enabled =
             little_endian_read_16(buffer, 0) ==
             GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION;
+        dprintf("[BLE] 0x%04x notifications %s\n", connection_handle,
+                c->notify_enabled ? "enabled" : "disabled");
 
-        con_handle = connection_handle;
-        dprintf("[BLE] Notifications %s\n", le_notification_enabled ? "enabled" : "disabled");
-
-        if (le_notification_enabled) {
-            att_server_request_can_send_now_event(con_handle);
+        if (c->notify_enabled) {
+            notify_all_clients();
         }
         return 0;
     }
@@ -189,12 +263,10 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
             jib_cmd      = buffer[4];
             jib_side_cmd = buffer[5];
             command_received = true;
-            dprintf("[BLE] cmd flag=%u sail=%u rudder=%u jib=%u side=%u\n",
-                    radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+            dprintf("[BLE] 0x%04x cmd flag=%u sail=%u rudder=%u jib=%u side=%u\n",
+                    connection_handle, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
 
-            if (le_notification_enabled) {
-                att_server_request_can_send_now_event(con_handle);
-            }
+            notify_all_clients();
         }
         return 0;
     }
@@ -215,9 +287,7 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
     }
 
     if (counter % 10 == 0) {
-        if (le_notification_enabled) {
-            att_server_request_can_send_now_event(con_handle);
-        }
+        notify_all_clients();
     }
 
     btstack_run_loop_set_timer(ts, HEARTBEAT_PERIOD_MS);
@@ -245,6 +315,7 @@ restart:
     dprintf("Press the \"S\" key to Stop bluetooth\n");
     stdio_set_chars_available_callback(key_pressed_func, NULL);
 
+    clients_init();
     l2cap_init();
     sm_init();
     sm_set_io_capabilities(IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
