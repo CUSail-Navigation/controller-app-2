@@ -125,7 +125,6 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 radioFlag = progress;
-                radioFlagText.setText("Control Mode");
                 sendControl();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
