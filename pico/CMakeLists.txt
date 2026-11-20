@@ -30,9 +30,12 @@ pico_sdk_init()
 set(GATT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/boat_ctrl.gatt)
 set(GATT_HEADER ${CMAKE_CURRENT_BINARY_DIR}/boat_ctrl.h)
 
+# Find a real Python interpreter
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
 add_custom_command(
     OUTPUT  ${GATT_HEADER}
-    COMMAND python3 ${PICO_SDK_PATH}/lib/btstack/tool/compile_gatt.py
+    COMMAND ${Python3_EXECUTABLE} ${PICO_SDK_PATH}/lib/btstack/tool/compile_gatt.py
                     ${GATT_FILE} ${GATT_HEADER}
     DEPENDS ${GATT_FILE}
     COMMENT "Compiling GATT profile"

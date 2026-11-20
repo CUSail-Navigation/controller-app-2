@@ -184,10 +184,10 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
         // 7-byte BLE command: FF flag sail rudder jib jib_side EE
         if (buffer_size >= 7 && buffer[0] == 0xFF && buffer[6] == 0xEE) {
             radio_flag   = buffer[1];
-            sail_cmd     = 90 - buffer[2];
+            sail_cmd     = buffer[2];
             rudder_cmd   = buffer[3];
-            jib_cmd      = 90 - buffer[4];
-            jib_side_cmd = buffer[5] ? 0 : 1;
+            jib_cmd      = buffer[4];
+            jib_side_cmd = buffer[5];
             command_received = true;
             dprintf("[BLE] cmd flag=%u sail=%u rudder=%u jib=%u side=%u\n",
                     radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
