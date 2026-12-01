@@ -30,10 +30,19 @@ typedef struct {
 
 static client_t clients[MAX_CLIENTS];
 
+// FF mask flag sail rudder jib jib_side EE (phone → pico command)
+#define CMD_LEN 8
+// Field bits in the mask byte (keep in sync with BleManager.FIELD_* in the app)
+#define FIELD_RADIO_FLAG 0x01
+#define FIELD_SAIL       0x02
+#define FIELD_RUDDER     0x04
+#define FIELD_JIB        0x08
+#define FIELD_JIB_SIDE   0x10
+
 // Command state (phone → pico → xbee)
 static volatile uint8_t  radio_flag      = 0;
 static volatile uint8_t  sail_cmd        = 0;
-static volatile uint8_t  rudder_cmd      = 0;
+static volatile uint8_t  rudder_cmd      = 45; // Starts centered (sending a value of 45 means 0°).
 static volatile uint8_t  jib_cmd         = 0;
 static volatile uint8_t  jib_side_cmd    = 0;
 static volatile bool     command_received = false;
@@ -255,19 +264,23 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
     }
 
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef2_01_VALUE_HANDLE) {
-        // 7-byte BLE command: FF flag sail rudder jib jib_side EE
-        if (buffer_size >= 7 && buffer[0] == 0xFF && buffer[6] == 0xEE) {
-            radio_flag   = buffer[1];
-            sail_cmd     = buffer[2];
-            rudder_cmd   = buffer[3];
-            jib_cmd      = buffer[4];
-            jib_side_cmd = buffer[5];
-            command_received = true;
-            dprintf("[BLE] 0x%04x cmd flag=%u sail=%u rudder=%u jib=%u side=%u\n",
-                    connection_handle, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
-
-            notify_all_clients();
+        // 8-byte BLE command: FF mask flag sail rudder jib jib_side EE
+        // Only fields whose bit is set in mask are applied; the rest are ignored.
+        if (buffer_size != CMD_LEN || buffer[0] != 0xFF || buffer[CMD_LEN - 1] != 0xEE) {
+            dprintf("[BLE] 0x%04x bad cmd len=%u\n", connection_handle, buffer_size);
+            return 0;
         }
+        uint8_t mask = buffer[1];
+        if (mask & FIELD_RADIO_FLAG) radio_flag   = buffer[2];
+        if (mask & FIELD_SAIL)       sail_cmd     = buffer[3];
+        if (mask & FIELD_RUDDER)     rudder_cmd   = buffer[4];
+        if (mask & FIELD_JIB)        jib_cmd      = buffer[5];
+        if (mask & FIELD_JIB_SIDE)   jib_side_cmd = buffer[6];
+        command_received = true;
+        dprintf("[BLE] 0x%04x cmd mask=0x%02x flag=%u sail=%u rudder=%u jib=%u side=%u\n",
+                connection_handle, mask, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+
+        notify_all_clients();
         return 0;
     }
 

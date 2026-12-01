@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -30,7 +31,16 @@ public class MainActivity extends AppCompatActivity {
     private CheckBox tandemCheckBox;
     private CheckBox stickyCheckBox;
     private MaterialButtonToggleGroup jibSideToggle;
+    private MaterialButton[] rudderButtons;
     private BleManager bleManager;
+
+    // Claim switches: this phone sends a field only while its switch is on.
+    // All start checked so a lone phone controls everything, as before.
+    private MaterialSwitch claimRadioSwitch;
+    private MaterialSwitch claimSailSwitch;
+    private MaterialSwitch claimRudderSwitch;
+    private MaterialSwitch claimJibSwitch;
+    private MaterialSwitch claimJibSideSwitch;
 
     private int sailDeg   = 0;
     private int rudderDeg = 0;  // displayed as -45..+45; wire value = rudderDeg + 45
@@ -67,6 +77,39 @@ public class MainActivity extends AppCompatActivity {
         MaterialButton rudderZeroBtn = findViewById(R.id.rudderZeroBtn);
         MaterialButton rudderIncBtn  = findViewById(R.id.rudderIncBtn);
         MaterialButton rudderInc5Btn = findViewById(R.id.rudderInc5Btn);
+        rudderButtons = new MaterialButton[] {
+                rudderDec5Btn, rudderDecBtn, rudderZeroBtn, rudderIncBtn, rudderInc5Btn };
+
+        claimRadioSwitch   = findViewById(R.id.claimRadioSwitch);
+        claimSailSwitch    = findViewById(R.id.claimSailSwitch);
+        claimRudderSwitch  = findViewById(R.id.claimRudderSwitch);
+        claimJibSwitch     = findViewById(R.id.claimJibSwitch);
+        claimJibSideSwitch = findViewById(R.id.claimJibSideSwitch);
+        for (MaterialSwitch claim : new MaterialSwitch[] {
+                claimRadioSwitch, claimSailSwitch, claimRudderSwitch, claimJibSwitch, claimJibSideSwitch }) {
+            // Scale (from the ClaimSwitch style) around the right edge so the switch stays flush right.
+            claim.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                v.setPivotX(v.getWidth());
+                v.setPivotY(v.getHeight() / 2f);
+            });
+            claim.setOnCheckedChangeListener((button, isChecked) -> {
+                // Match moves mainsail and jib together, so it needs both claimed.
+                if (!isChecked && (button == claimSailSwitch || button == claimJibSwitch)) {
+                    tandemCheckBox.setChecked(false);
+                }
+                updateClaimedControls();
+                updatePacketDisplay();
+            });
+        }
+
+        // Turning Match on claims both mainsail and jib, then snaps the jib to the mainsail.
+        tandemCheckBox.setOnCheckedChangeListener((button, isChecked) -> {
+            if (isChecked) {
+                claimSailSwitch.setChecked(true);
+                claimJibSwitch.setChecked(true);
+                jibAngleSeek.setProgress(sailSeek.getProgress());
+            }
+        });
 
         rudderDec5Btn.setOnClickListener(v ->
                 rudderSeek.setProgress(Math.max(0, rudderSeek.getProgress() - 5)));
@@ -173,7 +216,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 jibAngle = progress;
-                jibAngleText.setText("Jib Angle: " + jibAngle + "°");
+                jibAngleText.setText("Jib: " + jibAngle + "°");
                 // Sync mainsail when user drags jib and tandem is enabled.
                 if (fromUser && tandemCheckBox.isChecked()) {
                     sailSeek.setProgress(progress);
@@ -187,8 +230,35 @@ public class MainActivity extends AppCompatActivity {
         // Set initial display text
         sailValueText.setText("Mainsail: " + sailDeg + "°");
         rudderValueText.setText("Rudder: " + rudderDeg + "°");
-        jibAngleText.setText("Jib Angle: " + jibAngle + "°");
+        jibAngleText.setText("Jib: " + jibAngle + "°");
+        updateClaimedControls();
         updatePacketDisplay();
+    }
+
+    // Which fields this phone currently sends, as BleManager.FIELD_* bits.
+    private int claimMask() {
+        int mask = 0;
+        if (claimRadioSwitch.isChecked())   mask |= BleManager.FIELD_RADIO_FLAG;
+        if (claimSailSwitch.isChecked())    mask |= BleManager.FIELD_SAIL;
+        if (claimRudderSwitch.isChecked())  mask |= BleManager.FIELD_RUDDER;
+        if (claimJibSwitch.isChecked())     mask |= BleManager.FIELD_JIB;
+        if (claimJibSideSwitch.isChecked()) mask |= BleManager.FIELD_JIB_SIDE;
+        return mask;
+    }
+
+    // Unclaimed controls are disabled: moving them would not reach the boat.
+    private void updateClaimedControls() {
+        radioFlagSeek.setEnabled(claimRadioSwitch.isChecked());
+        sailSeek.setEnabled(claimSailSwitch.isChecked());
+        jibAngleSeek.setEnabled(claimJibSwitch.isChecked());
+        boolean rudder = claimRudderSwitch.isChecked();
+        rudderSeek.setEnabled(rudder);
+        for (MaterialButton b : rudderButtons) b.setEnabled(rudder);
+        boolean jibSide = claimJibSideSwitch.isChecked();
+        jibSideToggle.setEnabled(jibSide);
+        for (int i = 0; i < jibSideToggle.getChildCount(); i++) {
+            jibSideToggle.getChildAt(i).setEnabled(jibSide);
+        }
     }
 
     private void sendControl() {
@@ -202,12 +272,12 @@ public class MainActivity extends AppCompatActivity {
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {
-            bleManager.sendControl(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
+            bleManager.sendControl(claimMask(), radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
         }
     }
 
     private void updatePacketDisplay() {
-        byte[] packet = BleManager.buildPacket(radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
+        byte[] packet = BleManager.buildPacket(claimMask(), radioFlag, sailDeg, rudderDeg, jibAngle, jibSide);
         packetText.setText("Packet: " + BleManager.bytesToHex(packet));
     }
 

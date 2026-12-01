@@ -31,7 +31,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginBottom="60dp">
+            android:layout_marginBottom="30dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -61,15 +61,36 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="24dp"
+                android:layout_marginTop="-14dp"
                 android:orientation="vertical"
                 android:gravity="center_horizontal">
 
-                <TextView
-                    android:id="@+id/radioFlagText"
-                    android:layout_width="wrap_content"
+                <!-- Control Mode label, claim switch on the right -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Control Mode"
-                    android:textSize="15sp" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/radioFlagText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="Control Mode"
+                        android:textSize="15sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/claimRadioSwitch"
+                        style="@style/ClaimSwitch"
+                        android:layout_width="52dp"
+                        android:layout_marginStart="-30dp"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="Claim control mode"
+                        android:checked="true" />
+
+                </LinearLayout>
 
                 <SeekBar
                     android:id="@+id/radioFlagSeek"
@@ -117,14 +138,31 @@
 
         </LinearLayout>
 
-        <!-- Mainsail -->
-        <TextView
-            android:id="@+id/sailValueText"
-            android:layout_width="wrap_content"
+        <!-- Mainsail label centered, claim switch on the right -->
+        <RelativeLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Mainsail: 0°"
-            android:textSize="20sp"
-            android:layout_marginBottom="8dp" />
+            android:layout_marginBottom="-12dp">
+
+            <TextView
+                android:id="@+id/sailValueText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:text="Mainsail: 0°"
+                android:textSize="20sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/claimSailSwitch"
+                style="@style/ClaimSwitch"
+                android:layout_width="52dp"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:contentDescription="Claim mainsail"
+                android:checked="true" />
+
+        </RelativeLayout>
 
         <SeekBar
             android:id="@+id/sailSeek"
@@ -141,28 +179,38 @@
             android:progress="0"
             android:layout_marginBottom="24dp" />
 
-        <!-- Jib angle label centered, Link checkbox pinned to the right -->
+        <!-- Jib angle label centered, Match checkbox left, claim switch right -->
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="-12dp">
 
-            <TextView
-                android:id="@+id/jibAngleText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_centerHorizontal="true"
-                android:text="Jib Angle: 0°"
-                android:textSize="20sp" />
-
             <CheckBox
                 android:id="@+id/tandemCheckBox"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_alignParentEnd="true"
+                android:layout_alignParentStart="true"
                 android:layout_centerVertical="true"
                 android:text="Match"
                 android:textSize="13sp"
+                android:checked="true" />
+
+            <TextView
+                android:id="@+id/jibAngleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:text="Jib: 0°"
+                android:textSize="20sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/claimJibSwitch"
+                style="@style/ClaimSwitch"
+                android:layout_width="52dp"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:contentDescription="Claim jib angle"
                 android:checked="true" />
 
         </RelativeLayout>
@@ -180,53 +228,71 @@
             android:progressBackgroundTint="?attr/colorSurfaceVariant"
             android:max="90"
             android:progress="0"
-            android:layout_marginBottom="8dp" />
+            android:layout_marginBottom="4dp" />
 
-        <!-- Jib side label + toggle on one line -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="24dp">
+        <!-- Jib Side label centered, claim switch right; PORT/STBD picker below -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Jib Side:"
-                android:textSize="20sp"
-                android:layout_marginEnd="12dp" />
+                android:layout_centerInParent="true"
+                android:text="Jib Side"
+                android:textSize="20sp" />
 
-            <com.google.android.material.button.MaterialButtonToggleGroup
-                android:id="@+id/jibSideToggle"
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/claimJibSideSwitch"
+                style="@style/ClaimSwitch"
+                android:layout_width="52dp"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:contentDescription="Claim jib side"
+                android:checked="true" />
+
+        </RelativeLayout>
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/jibSideToggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="34dp"
+            app:singleSelection="true"
+            app:checkedButton="@id/btnPort">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPort"
+                style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                app:singleSelection="true"
-                app:checkedButton="@id/btnPort">
+                android:text="PORT" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPort"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="PORT" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStbd"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="STBD" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStbd"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="STBD" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
 
-            </com.google.android.material.button.MaterialButtonToggleGroup>
-
-        </LinearLayout>
-
-        <!-- Rudder label + Sticky checkbox -->
+        <!-- Rudder label centered, Sticky checkbox left, claim switch right -->
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp">
+            android:layout_marginBottom="-12dp">
+
+            <CheckBox
+                android:id="@+id/stickyCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
+                android:text="Sticky"
+                android:textSize="13sp"
+                android:checked="true" />
 
             <TextView
                 android:id="@+id/rudderValueText"
@@ -234,16 +300,16 @@
                 android:layout_height="wrap_content"
                 android:text="Rudder: 0°"
                 android:textSize="20sp"
-                android:layout_centerVertical="true" />
+                android:layout_centerInParent="true" />
 
-            <CheckBox
-                android:id="@+id/stickyCheckBox"
-                android:layout_width="wrap_content"
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/claimRudderSwitch"
+                style="@style/ClaimSwitch"
+                android:layout_width="52dp"
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:text="Sticky"
-                android:textSize="13sp"
+                android:contentDescription="Claim rudder"
                 android:checked="true" />
 
         </RelativeLayout>

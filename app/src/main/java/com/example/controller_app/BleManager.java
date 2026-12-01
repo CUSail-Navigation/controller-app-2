@@ -234,28 +234,39 @@ public class BleManager {
         setState(BleConnectionState.Disconnected);
     }
 
-    // RX packet (7 bytes): [0xFF, radio_flag, mainsail, rudder_wire, jib_angle, jib_side, 0xEE]
-    // mainsail/jib_angle: 0..90; rudder_wire = rudderDeg + 45, mapping -45..+45 → 0..90
-    public static byte[] buildPacket(int radioFlag, int mainsailAngle,
+    // Field bits for the mask byte: which fields this packet carries.
+    // These must be kept in sync with FIELD_* in pico/server.c.
+    public static final int FIELD_RADIO_FLAG = 0x01;
+    public static final int FIELD_SAIL       = 0x02;
+    public static final int FIELD_RUDDER     = 0x04;
+    public static final int FIELD_JIB        = 0x08;
+    public static final int FIELD_JIB_SIDE   = 0x10;
+    public static final int FIELD_ALL        = 0x1F;
+
+    // RX packet (8 bytes): [0xFF, mask, radio_flag, mainsail, rudder_wire, jib_angle, jib_side, 0xEE]
+    // mask: FIELD_* bits; the Pico ignores fields whose bit is clear.
+    public static byte[] buildPacket(int mask, int radioFlag, int mainsailAngle,
                                      int rudderDeg, int jibAngle, int jibSideFlag) {
-        byte[] bytes = new byte[7];
+        byte[] bytes = new byte[8];
         bytes[0] = (byte) 0xFF;
-        bytes[1] = (byte) (radioFlag    & 0xFF);
-        bytes[2] = (byte) (mainsailAngle & 0xFF);
-        bytes[3] = (byte) ((rudderDeg + 45) & 0xFF);
-        bytes[4] = (byte) (jibAngle    & 0xFF);
-        bytes[5] = (byte) (jibSideFlag & 0xFF);
-        bytes[6] = (byte) 0xEE;
+        bytes[1] = (byte) (mask & FIELD_ALL);
+        bytes[2] = (byte) (radioFlag    & 0xFF);
+        bytes[3] = (byte) (mainsailAngle & 0xFF);
+        bytes[4] = (byte) ((rudderDeg + 45) & 0xFF);
+        bytes[5] = (byte) (jibAngle    & 0xFF);
+        bytes[6] = (byte) (jibSideFlag & 0xFF);
+        bytes[7] = (byte) 0xEE;
         return bytes;
     }
 
     @SuppressLint("MissingPermission")
-    public void sendControl(int radioFlag, int mainsailAngle,
+    public void sendControl(int mask, int radioFlag, int mainsailAngle,
                             int rudderDeg, int jibAngle, int jibSideFlag) {
         if (state != BleConnectionState.Connected) return;
         if (gatt == null || commandChar == null) return;
+        if ((mask & FIELD_ALL) == 0) return;  // nothing claimed, nothing to send
 
-        byte[] bytes = buildPacket(radioFlag, mainsailAngle, rudderDeg, jibAngle, jibSideFlag);
+        byte[] bytes = buildPacket(mask, radioFlag, mainsailAngle, rudderDeg, jibAngle, jibSideFlag);
 
         Log.d(TAG, "SEND raw: " + bytesToHex(bytes));
 

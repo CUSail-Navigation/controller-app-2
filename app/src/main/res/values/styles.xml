@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Small claim switch, about checkbox-sized: the default Material 3 switch
+         scaled down. MainActivity pivots the scaling on the right edge so the
+         switch stays flush right. Use with android:layout_width="52dp". -->
+    <style name="ClaimSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:scaleX">0.6</item>
+        <item name="android:scaleY">0.6</item>
+    </style>
+</resources>
