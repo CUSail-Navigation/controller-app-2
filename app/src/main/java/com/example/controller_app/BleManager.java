@@ -88,7 +88,8 @@ public class BleManager {
             BluetoothDevice device = result.getDevice();
             if (device != null) {
                 Log.d(TAG, "Found device: " + device.getName() + " / " + device.getAddress());
-                device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+                // Keep the handle so disconnect() can cancel a connection still in progress.
+                gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
             } else {
                 cleanup();
             }
@@ -101,7 +102,10 @@ public class BleManager {
         }
     };
 
+    // Bluetooth permissions are granted before scanning starts, so every callback
+    // below runs with them; the annotations tell lint so.
     private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
             Log.d(TAG, "onConnectionStateChange status=" + status + " newState=" + newState);
@@ -114,6 +118,7 @@ public class BleManager {
             }
         }
 
+        @SuppressLint("MissingPermission")
         @Override
         public void onServicesDiscovered(BluetoothGatt g, int status) {
             Log.d(TAG, "onServicesDiscovered status=" + status);
@@ -146,7 +151,9 @@ public class BleManager {
         public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic characteristic) {
             if (STATUS_UUID.equals(characteristic.getUuid())) {
                 byte[] data = characteristic.getValue();
-                // TX packet: [0xFF, wind_hi, wind_lo, mainsail, rudder, jib_angle, jib_side, dropped, 0xEE]
+                // Expected status packet: [0xFF, wind_hi, wind_lo, mainsail, rudder, jib_angle, jib_side, dropped, 0xEE]
+                // Note: the Pico currently sends 7 bytes without the FF/EE markers, so every
+                // status packet lands in the "unexpected" branch. Redesigned in step 4.
                 if (data != null && data.length == 9
                         && (data[0] & 0xFF) == 0xFF && (data[8] & 0xFF) == 0xEE) {
                     int windAngle      = ((data[1] & 0xFF) << 8) | (data[2] & 0xFF);
@@ -226,6 +233,7 @@ public class BleManager {
         cleanup();
     }
 
+    @SuppressLint("MissingPermission")
     private void cleanup() {
         if (gatt != null) gatt.close();
         gatt = null;
@@ -243,8 +251,10 @@ public class BleManager {
     public static final int FIELD_JIB_SIDE   = 0x10;
     public static final int FIELD_ALL        = 0x1F;
 
-    // RX packet (8 bytes): [0xFF, mask, radio_flag, mainsail, rudder_wire, jib_angle, jib_side, 0xEE]
+    // Command packet, phone -> Pico (8 bytes):
+    //   [0xFF, mask, radio_flag, mainsail, rudder_wire, jib_angle, jib_side, 0xEE]
     // mask: FIELD_* bits; the Pico ignores fields whose bit is clear.
+    // rudder_wire = rudderDeg + 45, so -45..+45 maps to 0..90.
     public static byte[] buildPacket(int mask, int radioFlag, int mainsailAngle,
                                      int rudderDeg, int jibAngle, int jibSideFlag) {
         byte[] bytes = new byte[8];

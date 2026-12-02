@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Slider track and fill. Colors here are placeholders: the layout tints both
+     (progressBackgroundTint / progressTint). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item android:id="@android:id/background">
@@ -7,16 +9,6 @@
             <solid android:color="@android:color/darker_gray" />
             <size android:height="4dp" />
         </shape>
-    </item>
-
-    <item android:id="@android:id/secondaryProgress">
-        <clip>
-            <shape android:shape="rectangle">
-                <corners android:radius="4dp" />
-                <solid android:color="@android:color/darker_gray" />
-                <size android:height="4dp" />
-            </shape>
-        </clip>
     </item>
 
     <item android:id="@android:id/progress">

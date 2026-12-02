@@ -4,7 +4,10 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <!-- Controls column. Its background is the Match link lines (MatchLinesDrawable,
+         set in MainActivity), so they draw underneath the sliders. -->
     <LinearLayout
+        android:id="@+id/controlsColumn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -26,7 +29,7 @@
             android:textStyle="bold"
             android:layout_marginBottom="16dp" />
 
-        <!-- BLE status + connect (left) | Radio control (right) -->
+        <!-- Connection status + connect (left) | Control Mode (right) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -37,16 +40,38 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:layout_gravity="center_vertical"
                 android:orientation="vertical"
                 android:gravity="center_horizontal">
 
-                <TextView
-                    android:id="@+id/statusText"
+                <!-- Connection status chip: colored dot + state. 36dp tall, same as
+                     the Control Mode label row opposite. -->
+                <LinearLayout
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Status: Disconnected"
-                    android:textSize="16sp"
-                    android:layout_marginBottom="8dp" />
+                    android:layout_height="36dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@drawable/status_chip_bg"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="14dp"
+                    android:layout_marginBottom="8dp">
+
+                    <View
+                        android:id="@+id/statusDot"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/status_dot" />
+
+                    <TextView
+                        android:id="@+id/statusText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Disconnected"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/connectButton"
@@ -61,78 +86,64 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="24dp"
-                android:layout_marginTop="-14dp"
+                android:layout_gravity="center_vertical"
                 android:orientation="vertical"
                 android:gravity="center_horizontal">
 
-                <!-- Control Mode label, claim switch on the right -->
+                <!-- Control Mode label, claim switch on the right.
+                     36dp tall with 8dp below, same as the status chip opposite. -->
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginBottom="8dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
 
                     <TextView
-                        android:id="@+id/radioFlagText"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:gravity="center"
                         android:text="Control Mode"
-                        android:textSize="15sp" />
+                        android:textSize="20sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/claimRadioSwitch"
                         style="@style/ClaimSwitch"
                         android:layout_width="52dp"
                         android:layout_marginStart="-30dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
+                        android:minHeight="0dp"
                         android:contentDescription="Claim control mode"
                         android:checked="true" />
 
                 </LinearLayout>
 
-                <SeekBar
-                    android:id="@+id/radioFlagSeek"
+                <!-- Segmented picker, same style as Jib Side. Order = radio flag value (0, 1, 2). -->
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/radioFlagToggle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp"
-                    android:thumb="@drawable/seekbar_thumb_small"
-                    android:thumbTint="?attr/colorPrimary"
-                    android:progressDrawable="@drawable/seekbar_track"
-                    android:progressTint="?attr/colorPrimary"
-                    android:progressBackgroundTint="?attr/colorSurfaceVariant"
-                    android:max="2"
-                    android:progress="0" />
+                    app:singleSelection="true"
+                    app:selectionRequired="true"
+                    app:checkedButton="@id/btnModeRc">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="start"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeRc"
+                        style="@style/ModeButton"
                         android:text="RC" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeDeterm"
+                        style="@style/ModeButton"
                         android:text="DETERM" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="end"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeRos"
+                        style="@style/ModeButton"
                         android:text="ROS" />
 
-                </LinearLayout>
+                </com.google.android.material.button.MaterialButtonToggleGroup>
 
             </LinearLayout>
 
@@ -171,6 +182,7 @@
             android:paddingTop="16dp"
             android:paddingBottom="16dp"
             android:thumb="@drawable/seekbar_thumb"
+            android:splitTrack="false"
             android:thumbTint="?attr/colorPrimary"
             android:progressDrawable="@drawable/seekbar_track"
             android:progressTint="?attr/colorPrimary"
@@ -179,21 +191,38 @@
             android:progress="0"
             android:layout_marginBottom="24dp" />
 
-        <!-- Jib angle label centered, Match checkbox left, claim switch right -->
+        <!-- Jib angle label centered, Match lock button left, claim switch right -->
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="-12dp">
+            android:layout_marginBottom="-12dp"
+            android:clipChildren="false">
 
-            <CheckBox
-                android:id="@+id/tandemCheckBox"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+            <!-- Match: tap the lock to toggle. Fill/outline/icon set in MainActivity.
+                 translationY lifts it from this row's center to halfway between the
+                 mainsail and jib slider tracks (sail track is 58dp above this row's top,
+                 jib track 70dp below, so the midpoint is 6dp below the top = 18dp above
+                 this 48dp row's center). -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/matchBtn"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="56dp"
+                android:layout_height="40dp"
                 android:layout_alignParentStart="true"
                 android:layout_centerVertical="true"
-                android:text="Match"
-                android:textSize="13sp"
-                android:checked="true" />
+                android:translationY="-18dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:contentDescription="Match mainsail and jib"
+                app:cornerRadius="20dp"
+                app:strokeWidth="2dp"
+                app:icon="@drawable/ic_lock"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="22dp" />
 
             <TextView
                 android:id="@+id/jibAngleText"
@@ -222,6 +251,7 @@
             android:paddingTop="16dp"
             android:paddingBottom="16dp"
             android:thumb="@drawable/seekbar_thumb"
+            android:splitTrack="false"
             android:thumbTint="?attr/colorPrimary"
             android:progressDrawable="@drawable/seekbar_track"
             android:progressTint="?attr/colorPrimary"
@@ -260,6 +290,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="34dp"
             app:singleSelection="true"
+            app:selectionRequired="true"
             app:checkedButton="@id/btnPort">
 
             <com.google.android.material.button.MaterialButton
@@ -278,21 +309,11 @@
 
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
-        <!-- Rudder label centered, Sticky checkbox left, claim switch right -->
+        <!-- Rudder label centered, claim switch right (Sticky: long-press the 0 button) -->
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="-12dp">
-
-            <CheckBox
-                android:id="@+id/stickyCheckBox"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
-                android:text="Sticky"
-                android:textSize="13sp"
-                android:checked="true" />
 
             <TextView
                 android:id="@+id/rudderValueText"
@@ -314,21 +335,24 @@
 
         </RelativeLayout>
 
-        <SeekBar
+        <!-- Fill is drawn from the center (0°) to the thumb -->
+        <com.example.controller_app.CenteredSeekBar
             android:id="@+id/rudderSeek"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="16dp"
             android:paddingBottom="16dp"
             android:thumb="@drawable/seekbar_thumb"
+            android:splitTrack="false"
             android:thumbTint="?attr/colorPrimary"
-            android:progressDrawable="@drawable/seekbar_track"
+            android:progressDrawable="@drawable/seekbar_track_background"
             android:progressTint="?attr/colorPrimary"
             android:progressBackgroundTint="?attr/colorSurfaceVariant"
             android:max="90"
             android:progress="45"
             android:layout_marginBottom="8dp" />
 
+        <!-- Rudder buttons: «  ‹  0  ›  » -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -340,58 +364,73 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/rudderDec5Btn"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/RudderArrowButton"
                 android:layout_width="0dp"
                 android:layout_height="76dp"
                 android:layout_weight="1"
-                android:text="&lt;&lt;"
-                android:textSize="18sp"
-                android:minWidth="0dp"
+                android:text="«"
                 android:layout_marginEnd="6dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/rudderDecBtn"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/RudderArrowButton"
                 android:layout_width="0dp"
                 android:layout_height="76dp"
                 android:layout_weight="1"
-                android:text="&lt;"
-                android:textSize="24sp"
-                android:minWidth="0dp"
+                android:text="‹"
                 android:layout_marginEnd="6dp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/rudderZeroBtn"
-                style="?attr/materialButtonOutlinedStyle"
+            <!-- 0 button with a small pin in its top-right corner while Sticky is on,
+                 so the pin never moves the "0" -->
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="76dp"
                 android:layout_weight="1"
-                android:text="0"
-                android:textSize="24sp"
-                android:minWidth="0dp"
                 android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp" />
+                android:layout_marginEnd="6dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/rudderZeroBtn"
+                    style="@style/RudderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:text="0"
+                    android:contentDescription="Center rudder. Long-press to toggle Sticky." />
+
+                <!-- Tilted so the needle points into the button. Elevation keeps it drawn above
+                     the button; no background, so no shadow -->
+                <ImageView
+                    android:id="@+id/stickyPin"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:elevation="8dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_push_pin"
+                    android:rotation="45"
+                    app:tint="?attr/colorOnPrimaryContainer"
+                    android:visibility="gone" />
+
+            </FrameLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/rudderIncBtn"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/RudderArrowButton"
                 android:layout_width="0dp"
                 android:layout_height="76dp"
                 android:layout_weight="1"
-                android:text="&gt;"
-                android:textSize="24sp"
-                android:minWidth="0dp"
+                android:text="›"
                 android:layout_marginStart="6dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/rudderInc5Btn"
-                style="?attr/materialButtonOutlinedStyle"
+                style="@style/RudderArrowButton"
                 android:layout_width="0dp"
                 android:layout_height="76dp"
                 android:layout_weight="1"
-                android:text="&gt;&gt;"
-                android:textSize="18sp"
-                android:minWidth="0dp"
+                android:text="»"
                 android:layout_marginStart="6dp" />
 
         </LinearLayout>
