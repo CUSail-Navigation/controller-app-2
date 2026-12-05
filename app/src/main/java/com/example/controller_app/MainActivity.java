@@ -135,7 +135,7 @@ public class MainActivity extends AppCompatActivity {
                     setMatch(false);
                 }
                 updateClaimedControls();
-                updatePacketDisplay();
+                sendControl();
             });
         }
 

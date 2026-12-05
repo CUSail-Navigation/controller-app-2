@@ -274,7 +274,6 @@ public class BleManager {
                             int rudderDeg, int jibAngle, int jibSideFlag) {
         if (state != BleConnectionState.Connected) return;
         if (gatt == null || commandChar == null) return;
-        if ((mask & FIELD_ALL) == 0) return;  // nothing claimed, nothing to send
 
         byte[] bytes = buildPacket(mask, radioFlag, mainsailAngle, rudderDeg, jibAngle, jibSideFlag);
 

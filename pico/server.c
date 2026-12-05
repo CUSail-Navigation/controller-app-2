@@ -276,7 +276,8 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
         if (mask & FIELD_RUDDER)     rudder_cmd   = buffer[4];
         if (mask & FIELD_JIB)        jib_cmd      = buffer[5];
         if (mask & FIELD_JIB_SIDE)   jib_side_cmd = buffer[6];
-        command_received = true;
+        // An empty mask means "this phone claims nothing": nothing to forward yet.
+        if (mask != 0) command_received = true;
         dprintf("[BLE] 0x%04x cmd mask=0x%02x flag=%u sail=%u rudder=%u jib=%u side=%u\n",
                 connection_handle, mask, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
 
