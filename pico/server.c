@@ -45,7 +45,18 @@ static volatile uint8_t  sail_cmd        = 0;
 static volatile uint8_t  rudder_cmd      = 45; // Starts centered (sending a value of 45 means 0°).
 static volatile uint8_t  jib_cmd         = 0;
 static volatile uint8_t  jib_side_cmd    = 0;
-static volatile bool     command_received = false;
+static volatile bool     first_command_received = false;
+
+// Field ownership. Field i is mask bit (1 << i) and command byte 2 + i.
+// A phone owns a field from the first packet that has its bit set until a packet
+// without that bit (release) or a disconnect. Released fields keep their last value.
+#define NUM_FIELDS 5
+#define OWNER_NONE (-1)
+static volatile uint8_t *const field_value[NUM_FIELDS] = {
+    &radio_flag, &sail_cmd, &rudder_cmd, &jib_cmd, &jib_side_cmd,
+};
+static const char *const field_name[NUM_FIELDS] = { "flag", "sail", "rudder", "jib", "side" };
+static int8_t field_owner[NUM_FIELDS];  // client slot index, or OWNER_NONE
 
 // Telemetry state (xbee → pico → phone)
 static volatile uint16_t rx_wind_angle   = 0;
@@ -78,6 +89,36 @@ static void clients_init(void) {
         clients[i].con_handle = HCI_CON_HANDLE_INVALID;
         clients[i].notify_enabled = false;
         clients[i].send_pending = false;
+    }
+    for (int f = 0; f < NUM_FIELDS; f++) field_owner[f] = OWNER_NONE;
+}
+
+static int client_slot(const client_t *c) {
+    return (int)(c - clients);
+}
+
+// Free every field this phone owns (on disconnect). Values stay as they are.
+static void release_all_fields(const client_t *c) {
+    int owner = client_slot(c);
+    for (int f = 0; f < NUM_FIELDS; f++) {
+        if (field_owner[f] != owner) continue;
+        field_owner[f] = OWNER_NONE;
+        dprintf("[Claim] 0x%04x released %s (disconnected)\n", c->con_handle, field_name[f]);
+    }
+}
+
+static int clients_connected(void);
+
+// Failsafe: a lone phone owns every field, so nothing can be left without a
+// controller (e.g. the other phone disconnected while owning the rudder).
+// Call whenever the number of connected phones changes.
+static void give_lone_phone_everything(void) {
+    if (clients_connected() != 1) return;
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].con_handle == HCI_CON_HANDLE_INVALID) continue;
+        for (int f = 0; f < NUM_FIELDS; f++) field_owner[f] = i;
+        dprintf("[Claim] 0x%04x owns everything (only phone connected)\n", clients[i].con_handle);
+        return;
     }
 }
 
@@ -207,6 +248,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             c->notify_enabled = false;
             c->send_pending = false;
             dprintf("[BLE] Connected 0x%04x (%d/%d phones)\n", handle, clients_connected(), MAX_CLIENTS);
+            give_lone_phone_everything();
             update_advertising();
             break;
         }
@@ -214,13 +256,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_DISCONNECTION_COMPLETE: {
             hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
             client_t *c = client_find(handle);
-            // This event reaches packet_handler twice (it is registered with both HCI
-            // and the ATT server); only the first one still finds the phone's slot.
+            // This event reaches packet_handler twice; only the first one still finds the phone's slot.
             if (c == NULL) break;
+            release_all_fields(c);
             c->con_handle = HCI_CON_HANDLE_INVALID;
             c->notify_enabled = false;
             c->send_pending = false;
             dprintf("[BLE] Disconnected 0x%04x (%d/%d phones)\n", handle, clients_connected(), MAX_CLIENTS);
+            give_lone_phone_everything();
             update_advertising();
             break;
         }
@@ -266,21 +309,46 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
 
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef2_01_VALUE_HANDLE) {
         // 8-byte BLE command: FF mask flag sail rudder jib jib_side EE
-        // Only fields whose bit is set in mask are applied; the rest are ignored.
+        // The mask is the phone's full claim set. For each field:
+        //   bit set, field free or already ours -> claim it and apply the value
+        //   bit set, other phone owns it        -> refuse, value ignored
+        //   bit clear, field was ours           -> release it (value kept),
+        //                                          unless this is the only phone
+        //                                          (see give_lone_phone_everything)
         if (buffer_size != CMD_LEN || buffer[0] != 0xFF || buffer[CMD_LEN - 1] != 0xEE) {
             dprintf("[BLE] 0x%04x bad cmd len=%u\n", connection_handle, buffer_size);
             return 0;
         }
+        client_t *c = client_find(connection_handle);
+        if (c == NULL) return 0;
+        int slot = client_slot(c);
+
         uint8_t mask = buffer[1];
-        if (mask & FIELD_RADIO_FLAG) radio_flag   = buffer[2];
-        if (mask & FIELD_SAIL)       sail_cmd     = buffer[3];
-        if (mask & FIELD_RUDDER)     rudder_cmd   = buffer[4];
-        if (mask & FIELD_JIB)        jib_cmd      = buffer[5];
-        if (mask & FIELD_JIB_SIDE)   jib_side_cmd = buffer[6];
-        // An empty mask means "this phone claims nothing": nothing to forward yet.
-        if (mask != 0) command_received = true;
-        dprintf("[BLE] 0x%04x cmd mask=0x%02x flag=%u sail=%u rudder=%u jib=%u side=%u\n",
-                connection_handle, mask, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+        bool alone = clients_connected() == 1;
+        uint8_t applied = 0;
+        uint8_t refused = 0;
+        for (int f = 0; f < NUM_FIELDS; f++) {
+            uint8_t bit = 1u << f;
+            if (mask & bit) {
+                if (field_owner[f] == OWNER_NONE) {
+                    field_owner[f] = slot;
+                    dprintf("[Claim] 0x%04x claimed %s\n", connection_handle, field_name[f]);
+                }
+                if (field_owner[f] == slot) {
+                    *field_value[f] = buffer[2 + f];
+                    applied |= bit;
+                } else {
+                    refused |= bit;
+                }
+            } else if (field_owner[f] == slot && !alone) {
+                field_owner[f] = OWNER_NONE;
+                dprintf("[Claim] 0x%04x released %s\n", connection_handle, field_name[f]);
+            }
+        }
+        // Start forwarding to the boat only once a phone has actually set something.
+        if (applied != 0) first_command_received = true;
+        dprintf("[BLE] 0x%04x cmd mask=0x%02x refused=0x%02x flag=%u sail=%u rudder=%u jib=%u side=%u\n",
+                connection_handle, mask, refused, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
 
         notify_all_clients();
         return 0;
@@ -295,7 +363,7 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
 
     xbee_poll();
 
-    if (command_received) {
+    if (first_command_received) {
         xbee_send_command(radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
         dprintf("[XBee] Sent flag=%u sail=%u rudder=%u jib=%u side=%u\n",
                 radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
