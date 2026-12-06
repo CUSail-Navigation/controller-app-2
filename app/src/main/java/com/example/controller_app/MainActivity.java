@@ -228,9 +228,11 @@ public class MainActivity extends AppCompatActivity {
                 sailDeg = progress;
                 updateAngleLabels();
                 // Sync jib when user drags mainsail and Match is on.
-                // Setting jib progress fires its listener with fromUser=false, so no recursion.
-                if (fromUser && matchEnabled) {
+                // Setting jib progress fires its listener with fromUser=false, so no recursion,
+                // and that listener sends the packet (already holding both new values).
+                if (fromUser && matchEnabled && jibAngleSeek.getProgress() != progress) {
                     jibAngleSeek.setProgress(progress);
+                    return;
                 }
                 sendControl();
             }
@@ -258,9 +260,10 @@ public class MainActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 jibAngle = progress;
                 updateAngleLabels();
-                // Sync mainsail when user drags jib and Match is on.
-                if (fromUser && matchEnabled) {
+                // Sync mainsail when user drags jib and Match is on (its listener sends).
+                if (fromUser && matchEnabled && sailSeek.getProgress() != progress) {
                     sailSeek.setProgress(progress);
+                    return;
                 }
                 sendControl();
             }

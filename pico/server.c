@@ -214,11 +214,12 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_DISCONNECTION_COMPLETE: {
             hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
             client_t *c = client_find(handle);
-            if (c != NULL) {
-                c->con_handle = HCI_CON_HANDLE_INVALID;
-                c->notify_enabled = false;
-                c->send_pending = false;
-            }
+            // This event reaches packet_handler twice (it is registered with both HCI
+            // and the ATT server); only the first one still finds the phone's slot.
+            if (c == NULL) break;
+            c->con_handle = HCI_CON_HANDLE_INVALID;
+            c->notify_enabled = false;
+            c->send_pending = false;
             dprintf("[BLE] Disconnected 0x%04x (%d/%d phones)\n", handle, clients_connected(), MAX_CLIENTS);
             update_advertising();
             break;
@@ -330,6 +331,7 @@ restart:
     stdio_set_chars_available_callback(key_pressed_func, NULL);
 
     clients_init();
+    gap_set_max_number_peripheral_connections(MAX_CLIENTS);
     l2cap_init();
     sm_init();
     sm_set_io_capabilities(IO_CAPABILITY_NO_INPUT_NO_OUTPUT);

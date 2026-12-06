@@ -15,6 +15,8 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.util.Collections;
@@ -56,6 +58,13 @@ public class BleManager {
 
     private BleConnectionState state = BleConnectionState.Disconnected;
     private StateListener listener;
+
+    // Command writes: at most one in flight, plus the newest packet waiting behind it.
+    private static final long WRITE_RETRY_MS = 20;
+    private final Object writeLock = new Object();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean writeBusy;
+    private byte[] pendingPacket;
 
     public BleManager(Context ctx) {
         context = ctx.getApplicationContext();
@@ -179,11 +188,13 @@ public class BleManager {
         @Override
         public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor, int status) {
             Log.d(TAG, "onDescriptorWrite status=" + status);
+            onWriteFinished();
         }
 
         @Override
         public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic characteristic, int status) {
             Log.d(TAG, "onCharacteristicWrite status=" + status);
+            onWriteFinished();
         }
     };
 
@@ -196,7 +207,10 @@ public class BleManager {
         BluetoothGattDescriptor cccd = statusChar.getDescriptor(CCCD_UUID);
         if (cccd != null) {
             cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-            gatt.writeDescriptor(cccd);
+            // This write also occupies the GATT queue: commands wait for onDescriptorWrite.
+            synchronized (writeLock) {
+                writeBusy = gatt.writeDescriptor(cccd);
+            }
         } else {
             Log.w(TAG, "CCCD not found on status characteristic");
         }
@@ -239,6 +253,11 @@ public class BleManager {
         gatt = null;
         commandChar = null;
         statusChar = null;
+        synchronized (writeLock) {
+            writeBusy = false;
+            pendingPacket = null;
+        }
+        mainHandler.removeCallbacksAndMessages(null);
         setState(BleConnectionState.Disconnected);
     }
 
@@ -269,19 +288,53 @@ public class BleManager {
         return bytes;
     }
 
-    @SuppressLint("MissingPermission")
     public void sendControl(int mask, int radioFlag, int mainsailAngle,
                             int rudderDeg, int jibAngle, int jibSideFlag) {
         if (state != BleConnectionState.Connected) return;
-        if (gatt == null || commandChar == null) return;
 
         byte[] bytes = buildPacket(mask, radioFlag, mainsailAngle, rudderDeg, jibAngle, jibSideFlag);
+
+        synchronized (writeLock) {
+            if (writeBusy) {
+                // Android allows one GATT write at a time. Keep only the newest
+                // packet; it goes out as soon as the current write finishes.
+                pendingPacket = bytes;
+                return;
+            }
+            startWrite(bytes);
+        }
+    }
+
+    // Call with writeLock held.
+    @SuppressLint("MissingPermission")
+    private void startWrite(byte[] bytes) {
+        if (gatt == null || commandChar == null) return;
 
         Log.d(TAG, "SEND raw: " + bytesToHex(bytes));
 
         commandChar.setValue(bytes);
         commandChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-        gatt.writeCharacteristic(commandChar);
+        if (gatt.writeCharacteristic(commandChar)) {
+            writeBusy = true;
+        } else {
+            // The stack was busy with something we don't track: try again shortly,
+            // unless a newer packet replaces this one first.
+            pendingPacket = bytes;
+            writeBusy = true;
+            mainHandler.postDelayed(this::onWriteFinished, WRITE_RETRY_MS);
+        }
+    }
+
+    // A write (or the notification-descriptor write) finished: send the newest pending packet.
+    private void onWriteFinished() {
+        synchronized (writeLock) {
+            writeBusy = false;
+            if (pendingPacket != null) {
+                byte[] next = pendingPacket;
+                pendingPacket = null;
+                startWrite(next);
+            }
+        }
     }
 
     public static String bytesToHex(byte[] bytes) {
