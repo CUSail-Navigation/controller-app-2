@@ -42,11 +42,45 @@ public class BleManager {
     public static final UUID CCCD_UUID =
             UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
+    private static final int STATUS_LEN = 16;
     private static final String DEVICE_NAME = "boat_ctrl";
     private static final String TAG = "BleManager";
 
     public interface StateListener {
         void onStateChanged(BleConnectionState newState);
+    }
+
+    // Status packet, Pico -> phone (16 bytes):
+    //   [0xFF, yours, anyones, flag, sail, rudder_wire, jib, side, wind_hi, wind_lo, rx_sail, rx_rudder, rx_jib, rx_side, dropped, 0xEE]
+    // yours / anyones are FIELD_* masks. Per field: mine = in both, free = in neither, the other phone's = only in anyones.
+    public static final class Status {
+        public final int yours, anyones;
+        public final int radioFlag, sail, rudderWire, jib, jibSide;  // current command values
+        public final int windAngle, rxSail, rxRudder, rxJib, rxJibSide, dropped;  // boat telemetry
+
+        Status(byte[] d) {
+            yours      = d[1] & 0xFF;
+            anyones    = d[2] & 0xFF;
+            radioFlag  = d[3] & 0xFF;
+            sail       = d[4] & 0xFF;
+            rudderWire = d[5] & 0xFF;
+            jib        = d[6] & 0xFF;
+            jibSide    = d[7] & 0xFF;
+            windAngle  = ((d[8] & 0xFF) << 8) | (d[9] & 0xFF);
+            rxSail     = d[10] & 0xFF;
+            rxRudder   = d[11] & 0xFF;
+            rxJib      = d[12] & 0xFF;
+            rxJibSide  = d[13] & 0xFF;
+            dropped    = d[14] & 0xFF;
+        }
+
+        public boolean mine(int field)    { return (yours & field) != 0; }
+        public boolean others(int field)  { return (anyones & ~yours & field) != 0; }
+    }
+
+    public interface StatusListener {
+        // Called on a Bluetooth thread.
+        void onStatus(Status status);
     }
 
     private final Context context;
@@ -58,6 +92,7 @@ public class BleManager {
 
     private BleConnectionState state = BleConnectionState.Disconnected;
     private StateListener listener;
+    private StatusListener statusListener;
 
     // Command writes: at most one in flight, plus the newest packet waiting behind it.
     private static final long WRITE_RETRY_MS = 20;
@@ -74,6 +109,10 @@ public class BleManager {
 
     public void setStateListener(StateListener l) {
         listener = l;
+    }
+
+    public void setStatusListener(StatusListener l) {
+        statusListener = l;
     }
 
     public BleConnectionState getState() {
@@ -160,25 +199,10 @@ public class BleManager {
         public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic characteristic) {
             if (STATUS_UUID.equals(characteristic.getUuid())) {
                 byte[] data = characteristic.getValue();
-                // Expected status packet: [0xFF, wind_hi, wind_lo, mainsail, rudder, jib_angle, jib_side, dropped, 0xEE]
-                // Note: the Pico currently sends 7 bytes without the FF/EE markers, so every
-                // status packet lands in the "unexpected" branch. Redesigned in step 4.
-                if (data != null && data.length == 9
-                        && (data[0] & 0xFF) == 0xFF && (data[8] & 0xFF) == 0xEE) {
-                    int windAngle      = ((data[1] & 0xFF) << 8) | (data[2] & 0xFF);
-                    int mainsailAngle  = data[3] & 0xFF;
-                    int rudderAngle    = data[4] & 0xFF;
-                    int jibAngle       = data[5] & 0xFF;
-                    int jibSideFlag    = data[6] & 0xFF;
-                    int droppedPackets = data[7] & 0xFF;
-
+                if (data != null && data.length == STATUS_LEN  && (data[0] & 0xFF) == 0xFF && (data[STATUS_LEN - 1] & 0xFF) == 0xEE) {
                     Log.d(TAG, "STATUS raw: " + bytesToHex(data));
-                    Log.d(TAG, "STATUS parsed: wind=" + windAngle
-                            + " mainsail=" + mainsailAngle
-                            + " rudder=" + rudderAngle
-                            + " jib=" + jibAngle
-                            + " jibSide=" + jibSideFlag
-                            + " dropped=" + droppedPackets);
+                    StatusListener l = statusListener;
+                    if (l != null) l.onStatus(new Status(data));
                 } else if (data != null) {
                     Log.w(TAG, "STATUS unexpected packet: " + bytesToHex(data));
                 }
@@ -279,11 +303,11 @@ public class BleManager {
         byte[] bytes = new byte[8];
         bytes[0] = (byte) 0xFF;
         bytes[1] = (byte) (mask & FIELD_ALL);
-        bytes[2] = (byte) (radioFlag    & 0xFF);
-        bytes[3] = (byte) (mainsailAngle & 0xFF);
-        bytes[4] = (byte) ((rudderDeg + 45) & 0xFF);
-        bytes[5] = (byte) (jibAngle    & 0xFF);
-        bytes[6] = (byte) (jibSideFlag & 0xFF);
+        bytes[2] = (byte) radioFlag;
+        bytes[3] = (byte) mainsailAngle;
+        bytes[4] = (byte) (rudderDeg + 45);
+        bytes[5] = (byte) jibAngle;
+        bytes[6] = (byte) jibSideFlag;
         bytes[7] = (byte) 0xEE;
         return bytes;
     }

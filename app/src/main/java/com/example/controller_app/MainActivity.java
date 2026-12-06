@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -58,11 +59,34 @@ public class MainActivity extends AppCompatActivity {
 
     // Claim switches: this phone sends a field only while its switch is on.
     // All start checked so a lone phone controls everything, as before.
+    // Once connected, the Pico's status keeps them in line with who owns what.
     private MaterialSwitch claimRadioSwitch;
     private MaterialSwitch claimSailSwitch;
     private MaterialSwitch claimRudderSwitch;
     private MaterialSwitch claimJibSwitch;
     private MaterialSwitch claimJibSideSwitch;
+    // Same order as the mask bits: claimSwitches[i] is field FIELDS[i].
+    private static final int[] FIELDS = {
+            BleManager.FIELD_RADIO_FLAG, BleManager.FIELD_SAIL, BleManager.FIELD_RUDDER,
+            BleManager.FIELD_JIB, BleManager.FIELD_JIB_SIDE };
+    private MaterialSwitch[] claimSwitches;
+
+    // A status can be sent before the Pico has seen this phone's latest switch
+    // change; for this long after a switch is flipped here, its ownership in a
+    // status is ignored so the switch doesn't flip straight back.
+    private static final long TOGGLE_GRACE_MS = 500;
+    private final long[] lastToggleMs = new long[FIELDS.length];
+    // Latest status, re-applied when the grace period ends (a refused claim's
+    // answer usually lands inside it).
+    private BleManager.Status lastStatus;
+    private final Runnable reapplyStatus = () -> {
+        if (lastStatus != null) applyStatus(lastStatus);
+    };
+    // True while controls are being set from a status: those changes aren't sent.
+    private boolean applyingStatus;
+    // The first status after connecting copies all the Pico's values into the
+    // controls, so touching one control doesn't also send stale values for the rest.
+    private boolean synced;
 
     private int sailDeg   = 0;
     private int rudderDeg = 0;  // -45..+45
@@ -93,6 +117,8 @@ public class MainActivity extends AppCompatActivity {
         radioFlagToggle = findViewById(R.id.radioFlagToggle);
         matchBtn        = findViewById(R.id.matchBtn);
         jibSideToggle   = findViewById(R.id.jibSideToggle);
+        keepSelectionVisibleWhenDisabled(radioFlagToggle);
+        keepSelectionVisibleWhenDisabled(jibSideToggle);
 
         // Line the Match lock's left edge up with the slider tracks, which sliders
         // inset from their own edges. Read after layout so it matches on any phone.
@@ -122,14 +148,22 @@ public class MainActivity extends AppCompatActivity {
         claimRudderSwitch  = findViewById(R.id.claimRudderSwitch);
         claimJibSwitch     = findViewById(R.id.claimJibSwitch);
         claimJibSideSwitch = findViewById(R.id.claimJibSideSwitch);
-        for (MaterialSwitch claim : new MaterialSwitch[] {
-                claimRadioSwitch, claimSailSwitch, claimRudderSwitch, claimJibSwitch, claimJibSideSwitch }) {
+        claimSwitches = new MaterialSwitch[] {
+                claimRadioSwitch, claimSailSwitch, claimRudderSwitch, claimJibSwitch, claimJibSideSwitch };
+        for (int i = 0; i < claimSwitches.length; i++) {
+            final int field = i;
+            MaterialSwitch claim = claimSwitches[i];
             // Scale (from the ClaimSwitch style) around the right edge so the switch stays flush right.
             claim.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 v.setPivotX(v.getWidth());
                 v.setPivotY(v.getHeight() / 2f);
             });
             claim.setOnCheckedChangeListener((button, isChecked) -> {
+                if (!applyingStatus) {
+                    lastToggleMs[field] = SystemClock.uptimeMillis();
+                    button.removeCallbacks(reapplyStatus);
+                    button.postDelayed(reapplyStatus, TOGGLE_GRACE_MS);
+                }
                 // Match moves mainsail and jib together, so it needs both claimed.
                 if (!isChecked && (button == claimSailSwitch || button == claimJibSwitch)) {
                     setMatch(false);
@@ -167,6 +201,9 @@ public class MainActivity extends AppCompatActivity {
         bleManager = new BleManager(this);
         bleManager.setStateListener(newState ->
                 runOnUiThread(() -> updateConnectionUi(newState))
+        );
+        bleManager.setStatusListener(status ->
+                runOnUiThread(() -> applyStatus(status))
         );
         updateConnectionUi(bleManager.getState());
 
@@ -306,6 +343,71 @@ public class MainActivity extends AppCompatActivity {
                 connectButton.setText("Connect");
                 break;
         }
+        if (state != BleManager.BleConnectionState.Connected) {
+            // No Pico to say who owns what: everything is claimable again.
+            synced = false;
+            lastStatus = null;
+            for (MaterialSwitch s : claimSwitches) s.setEnabled(true);
+            setMatchAllowed(true);
+        }
+    }
+
+    // Apply a status from the Pico. The switch shows ownership:
+    //   mine           -> switch on
+    //   free           -> switch off (flip it on to claim)
+    //   other phone's  -> switch off and greyed out (can't be claimed)
+    // Controls this phone isn't sending (switch off) follow the Pico's current value.
+    private void applyStatus(BleManager.Status s) {
+        lastStatus = s;
+        long now = SystemClock.uptimeMillis();
+        boolean syncAll = !synced;
+        synced = true;
+        applyingStatus = true;
+        for (int i = 0; i < FIELDS.length; i++) {
+            int field = FIELDS[i];
+            MaterialSwitch sw = claimSwitches[i];
+            boolean others = s.others(field);
+            sw.setEnabled(!others);
+            if (now - lastToggleMs[i] >= TOGGLE_GRACE_MS) sw.setChecked(s.mine(field));
+            if (syncAll || !sw.isChecked()) followValue(field, s);
+        }
+        // Match moves both sails, so it can't be on while the other phone owns either.
+        setMatchAllowed(!s.others(BleManager.FIELD_SAIL) && !s.others(BleManager.FIELD_JIB));
+        applyingStatus = false;
+        updatePacketDisplay();
+    }
+
+    // Set one control to the Pico's current value (its listener updates our state).
+    private void followValue(int field, BleManager.Status s) {
+        if (field == BleManager.FIELD_RADIO_FLAG) {
+            checkFromCode(radioFlagToggle, s.radioFlag == 1 ? R.id.btnModeDeterm
+                    : s.radioFlag == 2 ? R.id.btnModeRos : R.id.btnModeRc);
+        } else if (field == BleManager.FIELD_SAIL) {
+            sailSeek.setProgress(s.sail);
+        } else if (field == BleManager.FIELD_RUDDER) {
+            rudderSeek.setProgress(s.rudderWire);
+        } else if (field == BleManager.FIELD_JIB) {
+            jibAngleSeek.setProgress(s.jib);
+        } else if (field == BleManager.FIELD_JIB_SIDE) {
+            checkFromCode(jibSideToggle, s.jibSide == 1 ? R.id.btnStbd : R.id.btnPort);
+        }
+    }
+
+    // MaterialButton ignores setChecked while disabled, so a disabled group can't
+    // follow the Pico. Enable it just for the change; nothing is drawn in between.
+    private static void checkFromCode(MaterialButtonToggleGroup group, int buttonId) {
+        if (group.getCheckedButtonId() == buttonId) return;
+        boolean wasEnabled = group.isEnabled();
+        setToggleGroupEnabled(group, true);
+        group.check(buttonId);
+        setToggleGroupEnabled(group, wasEnabled);
+    }
+
+    // The lock button is greyed out (and Match off) while it can't be used.
+    private void setMatchAllowed(boolean allowed) {
+        if (!allowed && matchEnabled) setMatch(false);
+        matchBtn.setEnabled(allowed);
+        matchBtn.setAlpha(allowed ? 1f : 0.38f);
     }
 
     private void setStatusDotColor(int color) {
@@ -346,10 +448,19 @@ public class MainActivity extends AppCompatActivity {
         stickyPin.setVisibility(on ? View.VISIBLE : View.GONE);
         if (on) {
             rudderSeek.setProgress(RUDDER_CENTER);
-            rudderZeroBtn.setBackgroundTintList(ColorStateList.valueOf(MaterialColors.getColor(
-                    rudderZeroBtn, com.google.android.material.R.attr.colorPrimaryContainer)));
-            rudderZeroBtn.setTextColor(MaterialColors.getColor(
-                    rudderZeroBtn, com.google.android.material.R.attr.colorOnPrimaryContainer));
+            // Disabled (rudder unclaimed): fill at 38%, text the usual disabled grey.
+            final int enabled = android.R.attr.state_enabled;
+            int fill = MaterialColors.getColor(
+                    rudderZeroBtn, com.google.android.material.R.attr.colorPrimaryContainer);
+            int text = MaterialColors.getColor(
+                    rudderZeroBtn, com.google.android.material.R.attr.colorOnPrimaryContainer);
+            int disabledText = zeroBtnNormalText.getColorForState(new int[] { -enabled }, text);
+            rudderZeroBtn.setBackgroundTintList(new ColorStateList(
+                    new int[][] { { -enabled }, { } },
+                    new int[]   { withAlpha(fill, 0.38f), fill }));
+            rudderZeroBtn.setTextColor(new ColorStateList(
+                    new int[][] { { -enabled }, { } },
+                    new int[]   { disabledText, text }));
         } else {
             rudderZeroBtn.setBackgroundTintList(zeroBtnNormalBg);
             rudderZeroBtn.setTextColor(zeroBtnNormalText);
@@ -410,19 +521,52 @@ public class MainActivity extends AppCompatActivity {
     // Unclaimed controls are disabled: moving them would not reach the boat.
     private void updateClaimedControls() {
         setToggleGroupEnabled(radioFlagToggle, claimRadioSwitch.isChecked());
-        sailSeek.setEnabled(claimSailSwitch.isChecked());
-        jibAngleSeek.setEnabled(claimJibSwitch.isChecked());
+        setSliderEnabled(sailSeek, claimSailSwitch.isChecked());
+        setSliderEnabled(jibAngleSeek, claimJibSwitch.isChecked());
         boolean rudder = claimRudderSwitch.isChecked();
-        rudderSeek.setEnabled(rudder);
+        setSliderEnabled(rudderSeek, rudder);
         for (MaterialButton b : rudderButtons) b.setEnabled(rudder);
         stickyPin.setAlpha(rudder ? 1f : 0.38f);  // dim with the disabled button
         setToggleGroupEnabled(jibSideToggle, claimJibSideSwitch.isChecked());
+    }
+
+    // A color with its opacity scaled by fraction.
+    private static int withAlpha(int color, float fraction) {
+        return (color & 0x00FFFFFF) | (Math.round(Color.alpha(color) * fraction) << 24);
+    }
+
+    // Our custom track and thumb drawables have no disabled look, so dim the whole
+    // slider to Material's 38% disabled strength (it still follows the Pico).
+    private static void setSliderEnabled(SeekBar seek, boolean enabled) {
+        seek.setEnabled(enabled);
+        seek.setAlpha(enabled ? 1f : 0.38f);
     }
 
     private static void setToggleGroupEnabled(MaterialButtonToggleGroup group, boolean enabled) {
         group.setEnabled(enabled);
         for (int i = 0; i < group.getChildCount(); i++) {
             group.getChildAt(i).setEnabled(enabled);
+        }
+    }
+
+    // Material draws a disabled segment with no fill, so a disabled group hides
+    // which segment is selected (e.g. the other phone's choice). Keep the selected
+    // segment's fill at 38% (Material's disabled-content strength) while disabled;
+    // everything else stays the standard disabled look.
+    private static void keepSelectionVisibleWhenDisabled(MaterialButtonToggleGroup group) {
+        final int enabled = android.R.attr.state_enabled;
+        final int checked = android.R.attr.state_checked;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            MaterialButton b = (MaterialButton) group.getChildAt(i);
+            ColorStateList bg = b.getBackgroundTintList();
+            if (bg == null) continue;
+            int selected    = bg.getColorForState(new int[] { enabled, checked }, Color.TRANSPARENT);
+            int unselected  = bg.getColorForState(new int[] { enabled }, Color.TRANSPARENT);
+            int disabledOff = bg.getColorForState(new int[] { -enabled }, Color.TRANSPARENT);
+            int disabledOn  = withAlpha(selected, 0.38f);
+            b.setBackgroundTintList(new ColorStateList(
+                    new int[][] { { -enabled, checked }, { -enabled }, { checked }, { } },
+                    new int[]   { disabledOn,            disabledOff,  selected,    unselected }));
         }
     }
 
@@ -446,6 +590,9 @@ public class MainActivity extends AppCompatActivity {
                 + " jibSide=" + jibSide);
 
         updatePacketDisplay();
+
+        // Controls moved to follow the Pico aren't news to the Pico.
+        if (applyingStatus) return;
 
         if (bleManager != null
                 && bleManager.getState() == BleManager.BleConnectionState.Connected) {

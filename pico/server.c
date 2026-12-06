@@ -66,16 +66,38 @@ static volatile uint8_t  rx_jib_angle    = 0;
 static volatile uint8_t  rx_jib_side     = 0;
 static volatile uint8_t  rx_dropped      = 0;
 
-static uint8_t status_payload[7];
+// Status packet, pico -> phone (16 bytes, built separately for each phone):
+//   [ FF | yours anyones | flag sail rudder jib side | wind_hi wind_lo rx_sail rx_rudder rx_jib rx_side dropped | EE ]
+// yours / anyones are field masks (same bits as the command mask). Per field:
+//   mine = in both, free = in neither, other phone's = only in anyones.
+// flag..side are the current command values; rx_* is telemetry from the boat.
+#define STATUS_LEN 16
+static uint8_t status_payload[STATUS_LEN];
 
-static void build_status_payload(void) {
-    status_payload[0] = (rx_wind_angle >> 8) & 0xFF;
-    status_payload[1] = rx_wind_angle & 0xFF;
-    status_payload[2] = rx_sail_angle;
-    status_payload[3] = rx_rudder_angle;
-    status_payload[4] = rx_jib_angle;
-    status_payload[5] = rx_jib_side;
-    status_payload[6] = rx_dropped;
+// slot: the recipient's client slot index (-1 if unknown: "yours" is then empty).
+static void build_status_payload(int slot) {
+    uint8_t yours = 0, anyones = 0;
+    for (int f = 0; f < NUM_FIELDS; f++) {
+        if (field_owner[f] == OWNER_NONE) continue;
+        anyones |= 1u << f;
+        if (field_owner[f] == slot) yours |= 1u << f;
+    }
+    status_payload[0]  = 0xFF;
+    status_payload[1]  = yours;
+    status_payload[2]  = anyones;
+    status_payload[3]  = radio_flag;
+    status_payload[4]  = sail_cmd;
+    status_payload[5]  = rudder_cmd;
+    status_payload[6]  = jib_cmd;
+    status_payload[7]  = jib_side_cmd;
+    status_payload[8]  = (rx_wind_angle >> 8) & 0xFF;
+    status_payload[9]  = rx_wind_angle & 0xFF;
+    status_payload[10] = rx_sail_angle;
+    status_payload[11] = rx_rudder_angle;
+    status_payload[12] = rx_jib_angle;
+    status_payload[13] = rx_jib_side;
+    status_payload[14] = rx_dropped;
+    status_payload[15] = 0xEE;
 }
 
 static uint8_t adv_data[] = {
@@ -142,7 +164,7 @@ static void client_can_send_now(void *context) {
     client_t *c = (client_t *)context;
     c->send_pending = false;
     if (c->con_handle == HCI_CON_HANDLE_INVALID || !c->notify_enabled) return;
-    build_status_payload();
+    build_status_payload(client_slot(c));
     att_server_notify(c->con_handle,
         ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_VALUE_HANDLE,
         status_payload, sizeof(status_payload));
@@ -264,6 +286,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             c->send_pending = false;
             dprintf("[BLE] Disconnected 0x%04x (%d/%d phones)\n", handle, clients_connected(), MAX_CLIENTS);
             give_lone_phone_everything();
+            notify_all_clients();  // the remaining phone's ownership changed
             update_advertising();
             break;
         }
@@ -275,10 +298,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
 static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t att_handle,
                                    uint16_t offset, uint8_t *buffer, uint16_t buffer_size) {
-    UNUSED(connection_handle);
-
     if (att_handle == ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789abcdef1_01_VALUE_HANDLE) {
-        build_status_payload();
+        client_t *c = client_find(connection_handle);
+        build_status_payload(c != NULL ? client_slot(c) : -1);
         return att_read_callback_handle_blob(status_payload, sizeof(status_payload),
                                              offset, buffer, buffer_size);
     }
