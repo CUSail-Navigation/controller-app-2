@@ -213,6 +213,62 @@ static void xbee_send_command(uint8_t flag, uint8_t sail, uint8_t rudder, uint8_
     uart_write_blocking(XBEE_UART, frame, sizeof(frame));
 }
 
+// Commands go to the boat as soon as a value changes, at most once per
+// XBEE_MIN_INTERVAL_MS. A change inside that window is sent when it ends, so the
+// latest values always go out. (At 9600 baud a 7-byte frame takes ~7 ms.)
+// Once sending has started, the current values are also re-sent if nothing has
+// gone out for XBEE_KEEPALIVE_MS: the boat's status LED shows "link stale" after
+// 2 s without a packet, and a resend also repairs a frame lost over the radio.
+#define XBEE_MIN_INTERVAL_MS 50
+#define XBEE_KEEPALIVE_MS    1000
+static btstack_timer_source_t xbee_send_timer;
+static btstack_timer_source_t xbee_keepalive_timer;
+static bool     xbee_send_timer_active = false;
+static bool     xbee_send_pending      = false;
+static uint32_t xbee_last_send_ms      = 0;
+
+static void xbee_keepalive_handler(btstack_timer_source_t *ts);
+
+static void xbee_send_now(const char *why) {
+    xbee_send_pending = false;
+    xbee_last_send_ms = btstack_run_loop_get_time_ms();
+    xbee_send_command(radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+    dprintf("[XBee] Sent (%s) flag=%u sail=%u rudder=%u jib=%u side=%u\n",
+            why, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+
+    // Restart the keep-alive countdown from this send.
+    btstack_run_loop_remove_timer(&xbee_keepalive_timer);
+    btstack_run_loop_set_timer_handler(&xbee_keepalive_timer, &xbee_keepalive_handler);
+    btstack_run_loop_set_timer(&xbee_keepalive_timer, XBEE_KEEPALIVE_MS);
+    btstack_run_loop_add_timer(&xbee_keepalive_timer);
+}
+
+static void xbee_keepalive_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    xbee_send_now("keep-alive");
+}
+
+static void xbee_send_timer_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    xbee_send_timer_active = false;
+    if (xbee_send_pending) xbee_send_now("change");
+}
+
+// The command values changed: send them now, or when the rate limit allows.
+static void xbee_request_send(void) {
+    xbee_send_pending = true;
+    if (xbee_send_timer_active) return;  // already scheduled; it sends the latest values
+    uint32_t elapsed = btstack_run_loop_get_time_ms() - xbee_last_send_ms;
+    if (elapsed >= XBEE_MIN_INTERVAL_MS) {
+        xbee_send_now("change");
+        return;
+    }
+    btstack_run_loop_set_timer_handler(&xbee_send_timer, &xbee_send_timer_handler);
+    btstack_run_loop_set_timer(&xbee_send_timer, XBEE_MIN_INTERVAL_MS - elapsed);
+    btstack_run_loop_add_timer(&xbee_send_timer);
+    xbee_send_timer_active = true;
+}
+
 static void xbee_poll(void) {
     int count = 0;
     while (count < XBEE_BUF_SIZE && uart_is_readable(XBEE_UART)) {
@@ -349,6 +405,7 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
         bool alone = clients_connected() == 1;
         uint8_t applied = 0;
         uint8_t refused = 0;
+        bool changed = false;
         for (int f = 0; f < NUM_FIELDS; f++) {
             uint8_t bit = 1u << f;
             if (mask & bit) {
@@ -357,6 +414,7 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
                     dprintf("[Claim] 0x%04x claimed %s\n", connection_handle, field_name[f]);
                 }
                 if (field_owner[f] == slot) {
+                    if (*field_value[f] != buffer[2 + f]) changed = true;
                     *field_value[f] = buffer[2 + f];
                     applied |= bit;
                 } else {
@@ -367,10 +425,15 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
                 dprintf("[Claim] 0x%04x released %s\n", connection_handle, field_name[f]);
             }
         }
-        // Start forwarding to the boat only once a phone has actually set something.
-        if (applied != 0) first_command_received = true;
         dprintf("[BLE] 0x%04x cmd mask=0x%02x refused=0x%02x flag=%u sail=%u rudder=%u jib=%u side=%u\n",
                 connection_handle, mask, refused, radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
+        // Nothing goes to the boat until a phone has actually set something. The
+        // first command is sent even if it matches the defaults, so the boat gets
+        // the Pico's full state once; after that, only changes are sent.
+        if (applied != 0 && (changed || !first_command_received)) {
+            first_command_received = true;
+            xbee_request_send();
+        }
 
         notify_all_clients();
         return 0;
@@ -384,12 +447,6 @@ static void heartbeat_handler(struct btstack_timer_source *ts) {
     counter++;
 
     xbee_poll();
-
-    if (first_command_received) {
-        xbee_send_command(radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
-        dprintf("[XBee] Sent flag=%u sail=%u rudder=%u jib=%u side=%u\n",
-                radio_flag, sail_cmd, rudder_cmd, jib_cmd, jib_side_cmd);
-    }
 
     if (counter % 10 == 0) {
         notify_all_clients();
