@@ -1,8 +1,8 @@
 # controller-app-2
 
-This repository contains the RC system for the CUSail boat. This setup is composed of an Android 
-app that talks over Bluetooth LE to a Raspberry Pi Pico W, which then forwards commands to the boat 
-over an XBee radio. 
+This repository contains the remote control system for the CUSail boat. This setup is composed of 
+an Android app that talks over Bluetooth LE to a Raspberry Pi Pico W, which then forwards commands 
+to the boat over an XBee radio. 
 
 Note that boat-side code is contained in the [boat](https://github.com/CUSail-Navigation/boat) repository (`teensy/`).
 
