@@ -58,8 +58,8 @@ disconnects, the remaining client is given every control.
 ### Version Numbers
 The top-right corner of the app shows the app version, and once connected, the Pico's firmware 
 version underneath it. If the major versions don't match, the app disconnects and says whether to 
-update the app or reflash the Pico. See [`README.md`](../README.md#version-numbers) for more about 
-how version numbers work.
+update the app or reflash the Pico. See the root [`README.md`](../README.md#version-numbers) for 
+more about how version numbers work.
 
 The app version is `appVersionName` at the top of [`app/build.gradle`](app/build.gradle). Note that
 Android's `versionCode` is calculated from it automatically, so when updating the version number, 
