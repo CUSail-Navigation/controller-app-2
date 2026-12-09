@@ -5,13 +5,14 @@
 .idea/
 *.iml
 
-# Gradle
+# Gradle (Android project lives in android/)
 .gradle/
-gradle/caches/
-gradle/daemon/
-gradle/kotlin-profile/
-gradle/native/
-gradle/wrapper/dists/
+android/gradle/caches/
+android/gradle/daemon/
+android/gradle/kotlin-profile/
+android/gradle/native/
+android/gradle/wrapper/dists/
+android/gradle/android/
 
 # Android build outputs
 build/
