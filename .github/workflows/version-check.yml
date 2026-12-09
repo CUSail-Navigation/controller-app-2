@@ -1,7 +1,5 @@
 name: version-check
 
-# No path filter on purpose: runs on every PR (it decides itself what needed a bump),
-# so it can be a required status check.
 on:
   pull_request:
     branches: [main]

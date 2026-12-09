@@ -1,0 +1,49 @@
+name: Pico CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pico/**"
+      - ".github/workflows/pico.yml"
+  pull_request:
+    paths:
+      - "pico/**"
+      - ".github/workflows/pico.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pico-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential python3-pycryptodome \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      - name: Get Pico SDK
+        run: |
+          SDK_VERSION=$(sed -n 's/^set(sdkVersion \(.*\))$/\1/p' pico/CMakeLists.txt)
+          echo "Pico SDK $SDK_VERSION"
+          git clone --depth 1 --branch "$SDK_VERSION" --recurse-submodules --shallow-submodules \
+            https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
+      - name: Build firmware
+        run: |
+          cmake -S pico -B pico/build -G Ninja -DPICO_SDK_PATH="$RUNNER_TEMP/pico-sdk"
+          cmake --build pico/build
+      - name: Upload firmware (.uf2)
+        uses: actions/upload-artifact@v4
+        with:
+          name: boat-controller-uf2
+          path: pico/build/boat_controller.uf2
