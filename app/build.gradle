@@ -2,6 +2,18 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// IMPORTANT: app version, shown in the top-right corner of the app.
+// IMPORTANT: BUMP THIS EVERY TIME YOU CHANGE THE APP.
+//   major (2.0.0): app <-> Pico protocol changes (phones AND Pico need reflashing)
+//   minor (1.1.0): new app feature
+//   patch (1.0.1): fixes only
+def appVersionName = "3.0.0"
+
+// Android's versionCode (must increase with every release) is computed from appVersionName:
+// MAJOR.MINOR.PATCH -> MAJOR*10000 + MINOR*100 + PATCH, so minor and patch stay below 100.
+def (appMajor, appMinor, appPatch) = appVersionName.tokenize('.')*.toInteger()
+def appVersionCode = appMajor * 10000 + appMinor * 100 + appPatch
+
 android {
     namespace 'com.example.controller_app'
     compileSdk {
@@ -12,8 +24,8 @@ android {
         applicationId "com.example.controller_app"
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -23,6 +35,9 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+    buildFeatures {
+        buildConfig true  // BuildConfig.VERSION_NAME, for the on-screen version
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11

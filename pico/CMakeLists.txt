@@ -20,7 +20,12 @@ cmake_minimum_required(VERSION 3.13)
 # Pull in Pico SDK (should be set in env or passed via -DPICO_SDK_PATH=...)
 include(pico_sdk_import.cmake)
 
-project(boat_controller C CXX ASM)
+# Pico firmware version. Bump on every firmware change:
+#   major (2.0.0): app <-> Pico protocol changes (phones AND Pico need reflashing);
+#                  must match the app's major version, or the app refuses to connect
+#   minor (1.1.0): new firmware feature
+#   patch (1.0.1): fixes only
+project(boat_controller VERSION 3.0.0 LANGUAGES C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
@@ -47,6 +52,11 @@ add_executable(boat_controller
 )
 
 add_dependencies(boat_controller gatt_header)
+
+# Version: embedded in the .uf2 (shown by `picotool info`) and passed to the code,
+# which serves it to the app as the Device Information "Firmware Revision".
+pico_set_program_version(boat_controller "${PROJECT_VERSION}")
+target_compile_definitions(boat_controller PRIVATE FIRMWARE_VERSION="${PROJECT_VERSION}")
 
 target_include_directories(boat_controller PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}   # for generated boat_controller.h

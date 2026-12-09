@@ -6,6 +6,11 @@ CHARACTERISTIC, GAP_DEVICE_NAME, READ, "boat_ctrl"
 PRIMARY_SERVICE, GATT_SERVICE
 CHARACTERISTIC, GATT_DATABASE_HASH, READ,
 
+// Standard Device Information service: the firmware version (FIRMWARE_VERSION, set in
+// CMakeLists.txt). The app reads it on connect and refuses to connect on a major mismatch.
+PRIMARY_SERVICE, ORG_BLUETOOTH_SERVICE_DEVICE_INFORMATION
+CHARACTERISTIC, ORG_BLUETOOTH_CHARACTERISTIC_FIRMWARE_REVISION_STRING, READ | DYNAMIC,
+
 // Custom boat control service
 PRIMARY_SERVICE, 12345678-1234-5678-1234-56789abcdef0
 
