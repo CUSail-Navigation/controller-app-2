@@ -1,0 +1,29 @@
+# Fails a PR into main that changes android/ or pico/ without raising that side's
+# version, or that leaves the app and Pico major versions different.
+# Rules and exceptions: .github/scripts/check_versions.py (and the README).
+# Make it blocking: branch protection for main -> require status check "version-check".
+name: version-check
+
+on:
+  pull_request:
+    branches: [main]
+    # labeled / unlabeled: re-run when the `no-version-bump` label is added or removed.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}  # the PR's own commit
+          fetch-depth: 0                                  # full history, for comparing with main
+
+      - name: Check version bumps
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+          SKIP_BUMP: ${{ contains(github.event.pull_request.labels.*.name, 'no-version-bump') && '--skip-bump' || '' }}
+        run: python3 .github/scripts/check_versions.py "$BASE_REF" $SKIP_BUMP
