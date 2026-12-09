@@ -132,7 +132,8 @@ view the Pico's serial log.
    Raspberry Pi) and Serial Monitor (by Microsoft). If MicroPico is installed, disable it for this 
    workspace, since it grabs the Pico's serial port.
 2. Open the `pico/` directory. Make sure the `pico/` directory is the project root (rather than the 
-   repository root). The first time, the Pico extension downloads the SDK and toolchain.
+   repository root). The first time the project is opened, the Pico extension should download the 
+   SDK and toolchain.
 3. Press `Compile` in the bottom toolbar. The firmware ends up in `build/boat_controller.uf2`. 
    _(Alternatively, it is possible to obtain the built firmware by downloading `boat-controller-uf2`
    from the summary page of a [Pico CI](../.github/workflows/pico.yml) run)._
