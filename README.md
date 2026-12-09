@@ -1,0 +1,47 @@
+# controller-app-2
+
+This repository contains the RC system for the CUSail boat. This setup is composed of an Android 
+app that talks over Bluetooth LE to a Raspberry Pi Pico W, which then forwards commands to the boat 
+over an XBee radio. 
+
+Note that boat-side code is contained in the [boat](https://github.com/CUSail-Navigation/boat) repository (`teensy/`).
+
+
+---
+
+## Repository Structure
+There are two main directories in this repository, which contain the code for each of the
+two components of this RC setup:
+- The `android/` directory contains the Android app. See [android/README.md](android/README.md) for how to build 
+  and install the app, and specifics about its features.
+- The `pico/` directory contains the Pico W firmware. See [pico/README.md](pico/README.md) for how 
+  to build and flash the firmware, how it handles multiple clients, and the app-Pico-boat protocol.
+
+As of now, up to two phones can be connected to the Pico W at once; each client claims the controls 
+that it wants to drive.
+
+---
+
+## Continuous Integration (CI)
+
+### Building
+Changes to files in the `android/` directory run [Android CI](.github/workflows/android.yml).
+Similarly, changes to files in the `pico/` directory run [Pico CI](.github/workflows/pico.yml).
+Note that each CI run keeps the built `.apk` or `.uf2` as a download on the run's Summary page.
+
+### Version numbers
+The app and the Pico firmware each have a version, `MAJOR.MINOR.PATCH`, shown in the top-right 
+corner of the app. A version number must be updated for every functionality change: every PR runs 
+[version-check](.github/workflows/version-check.yml).
+- Major change (e.g. 1.0.0 to 2.0.0): the app-Pico communication protocol changes. The app will 
+  actively refuse to connect to a Pico with a different major version.
+- Minor change (e.g. 1.0.0 to 1.1.0): new feature.
+- Patch change (e.g. 1.0.0 to 1.0.1): fixes only.
+
+The version numbers can be found in different places for the app and Pico firmware:
+- App version: `appVersionName` in [android/app/build.gradle](android/app/build.gradle).
+- Pico version: `project(boat_controller VERSION ...)` in [pico/CMakeLists.txt](pico/CMakeLists.txt).
+
+Note that Markdown files and changes in the `.github/` directory never need a corresponding version
+change bump. For other non-functionality related changes that shouldn't cause a bump (e.g. moving 
+files around), add the `no-version-bump` label to the PR.
