@@ -10,7 +10,7 @@ Note that boat-side code is contained in the [boat](https://github.com/CUSail-Na
 ---
 
 ## Repository Structure
-There are two main directories in this repository, which contain the code for each of the twp 
+There are two main directories in this repository, which contain the code for each of the 
 aforementioned components:
 - The `android/` directory contains the Android app. See [android/README.md](android/README.md) for how to build 
   and install the app, and for specifics about its features.
