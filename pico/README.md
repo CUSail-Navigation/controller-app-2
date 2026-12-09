@@ -108,7 +108,7 @@ The Pico advertises as `boat_ctrl`, and offers the following characteristics:
 
 ## Version Numbers
 The firmware version is shown in the app, underneath the app version, once a client is connected. 
-If the app's major version doesn't match the firmware's, the app refuses to connect. See 
+If the app's major version doesn't match the firmware's, the app refuses to connect. See the root
 [`README.md`](../README.md#version-numbers) for more about how version numbers work.
 
 The firmware version is `VERSION` in `project(boat_controller VERSION ...)` in 
