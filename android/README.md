@@ -13,7 +13,7 @@ can be connected at once, and each drives the controls that it has claimed.
 ### MainActivity (`MainActivity.java`)
 The app's only screen. It holds all of the controls, the claim switches, and the connection status. 
 It turns the controls into command packets for the Pico, and applies the status packets that the 
-Pico sends back (namely which client owns each control, and their current values).
+Pico sends back (namely, which client owns each control, and their current values).
 
 ### BleManager (`BleManager.java`)
 Handles everything Bluetooth related: scanning for the Pico (which advertises as `boat_ctrl`), 
