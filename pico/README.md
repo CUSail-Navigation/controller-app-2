@@ -1,7 +1,8 @@
 # Overview
 
 The `pico/` directory contains the firmware for the Raspberry Pi Pico W, which sits between the 
-clients (phones running the app; see [`android/README.md`](../android/README.md)) and the boat. Up to 
+clients (for now, phones running the app; see [`android/README.md`](../android/README.md)) and the 
+boat. Up to 
 two clients can connect to it over Bluetooth LE at once. The Pico decides which client controls each 
 field, and forwards the commands to the boat's Teensy over an XBee radio. Telemetry from the boat 
 comes back the same way, and is passed on to the clients.
@@ -107,7 +108,21 @@ the XBee (`Serial2`) yet, so the telemetry in the status packet is currently all
 
 ---
 
+## Version Numbers
+The firmware version is shown in the app, underneath the app version, once a client is connected. 
+If the app's major version doesn't match the firmware's, the app refuses to connect. See 
+[`README.md`](../README.md#version-numbers) for more about how version numbers work.
+
+The firmware version is `VERSION` in `project(boat_controller VERSION ...)` in 
+[`CMakeLists.txt`](CMakeLists.txt); when updating the version number, this is the only line that 
+needs to change.
+
+
+---
+
 ## Getting Started
+Below are the steps to set up your development environment to build and flash the firmware, and to 
+view the Pico's serial log.
 
 ### Prerequisites:
 - [VS Code](https://code.visualstudio.com/download) is installed.
@@ -115,23 +130,19 @@ the XBee (`Serial2`) yet, so the telemetry in the status packet is currently all
   cloned.
 
 ### Steps:
-1. In VS Code, click "Extensions" on the left-hand side toolbar, and install Raspberry Pi Pico (by 
+1. In VS Code, click `Extensions` on the left-hand side toolbar, and install Raspberry Pi Pico (by 
    Raspberry Pi) and Serial Monitor (by Microsoft). If MicroPico is installed, disable it for this 
    workspace, since it grabs the Pico's serial port.
-2. Open the `pico/` directory. Make sure the `pico/` directory is the project root (not the 
+2. Open the `pico/` directory. Make sure the `pico/` directory is the project root (rather than the 
    repository root). The first time, the Pico extension downloads the SDK and toolchain.
-3. Press Compile in the bottom toolbar. The firmware ends up in `build/boat_controller.uf2`.
-4. To flash it, hold the BOOTSEL button on the Pico while plugging it into USB. It shows up as a 
+3. Press `Compile` in the bottom toolbar. The firmware ends up in `build/boat_controller.uf2`.
+4. To flash it, hold the **BOOTSEL** button on the Pico while plugging it into USB. It shows up as a 
    drive called `RPI-RP2`; drag `build/boat_controller.uf2` onto it, and the Pico reboots into the 
    new firmware.
-5. To see the serial log, open the Serial Monitor tab in the bottom panel, pick the Pico's COM port, 
-   and press Start Monitoring. Log lines start with `[BLE]`, `[Claim]`, or `[XBee]`. Typing `S` 
+5. To see the serial log, open the `Serial Monitor` tab in the bottom panel, pick the Pico's COM 
+   port, and press `Start Monitoring`. Log lines start with `[BLE]`, `[Claim]`, or `[XBee]`. Typing `S` 
    stops and restarts Bluetooth.
 
-To flash the firmware without building it, download `boat-controller-uf2` from the summary page of a 
-[Pico CI](../.github/workflows/pico.yml) run, and flash that instead.
-
-### Bumping the Version
-The firmware version is `VERSION` in `project(boat_controller VERSION ...)` in 
-[`CMakeLists.txt`](CMakeLists.txt). See [`README.md`](../README.md#version-numbers) for how version 
-numbers work.
+Alternatively, it is possible to obtain the built firmware by downloading `boat-controller-uf2` from 
+the summary page of a [Pico CI](../.github/workflows/pico.yml) run. Either way, once you have 
+obtained the `.uf2`, flash it as in step 4.
