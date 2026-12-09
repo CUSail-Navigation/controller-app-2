@@ -8,7 +8,6 @@
 #include "hardware/gpio.h"
 #include "boat_ctrl.h"
 
-#define HEARTBEAT_PERIOD_MS 1000
 #define APP_AD_FLAGS 0x06
 
 #define dprintf(...) do { if (stdio_usb_connected()) printf(__VA_ARGS__); } while(0)
@@ -182,16 +181,24 @@ static void notify_all_clients(void) {
     }
 }
 
+// Background status refresh: phones already get a status after every command,
+// ownership change and telemetry packet; this also sends one every 10 s when
+// nothing else is happening.
+#define STATUS_REFRESH_PERIOD_MS 10000
+static btstack_timer_source_t status_refresh_timer;
+
+static void status_refresh_handler(btstack_timer_source_t *ts) {
+    notify_all_clients();
+    btstack_run_loop_set_timer(ts, STATUS_REFRESH_PERIOD_MS);
+    btstack_run_loop_add_timer(ts);
+}
+
 // The controller stops advertising when a phone connects; restart it while a slot is free.
 static void update_advertising(void) {
     gap_advertisements_enable(clients_connected() < MAX_CLIENTS ? 1 : 0);
 }
 
-static btstack_timer_source_t heartbeat;
 static btstack_packet_callback_registration_t hci_event_callback_registration;
-
-#define XBEE_BUF_SIZE 16
-static uint8_t xbee_rx_buf[XBEE_BUF_SIZE];
 
 static void xbee_init(void) {
     uart_init(XBEE_UART, XBEE_BAUD_RATE);
@@ -269,24 +276,70 @@ static void xbee_request_send(void) {
     xbee_send_timer_active = true;
 }
 
-static void xbee_poll(void) {
-    int count = 0;
-    while (count < XBEE_BUF_SIZE && uart_is_readable(XBEE_UART)) {
-        xbee_rx_buf[count++] = uart_getc(XBEE_UART);
+// Telemetry packet, boat -> pico (sent by the Teensy every 500 ms):
+//   FF | wind_hi wind_lo sail rudder jib side dropped | EE
+// Read byte by byte, the same way the Teensy reads its own packets (read_packet in
+// boat/teensy/src/monitors/serial_monitor_base.hpp), minus its stall timeout: a
+// stalled half-packet is dropped anyway when the next FF arrives.
+// Assumes no data byte is ever FF or EE.
+#define XBEE_RX_START_FLAG   0xFF
+#define XBEE_RX_END_FLAG     0xEE
+#define XBEE_RX_LEN          7    // data bytes between the flags
+#define XBEE_POLL_PERIOD_MS  10   // ~10 bytes per poll at most, well under the 32-byte UART FIFO
+static btstack_timer_source_t xbee_poll_timer;
+static uint8_t xbee_temp_buffer[XBEE_RX_LEN];
+static uint8_t xbee_buffer_index   = 0;
+static bool    xbee_packet_started = false;
+
+static void xbee_drop_packet(void) {
+    xbee_buffer_index = 0;
+    xbee_packet_started = false;
+}
+
+// Reads every waiting byte, assembling packets into packet (XBEE_RX_LEN bytes).
+// Returns true if at least one full packet was assembled during this call; the
+// last such packet is in packet. A packet may span several calls.
+static bool xbee_read_packet(uint8_t *packet) {
+    bool completed = false;
+    while (uart_is_readable(XBEE_UART)) {
+        uint8_t incoming_byte = uart_getc(XBEE_UART);
+        if (incoming_byte == XBEE_RX_START_FLAG) {
+            xbee_buffer_index = 0;
+            xbee_packet_started = true;
+        }
+        else if (xbee_packet_started && incoming_byte != XBEE_RX_END_FLAG) {
+            if (xbee_buffer_index < XBEE_RX_LEN) xbee_temp_buffer[xbee_buffer_index++] = incoming_byte;
+            else xbee_drop_packet();  // Packet is incorrect (buffer is full, but we have not reached the end flag).
+        }
+        else if (xbee_packet_started && incoming_byte == XBEE_RX_END_FLAG) {
+            if (xbee_buffer_index == XBEE_RX_LEN) {
+                memcpy(packet, xbee_temp_buffer, XBEE_RX_LEN);
+                xbee_buffer_index = 0;
+                xbee_packet_started = false;
+                completed = true;
+            }
+            else xbee_drop_packet();  // Packet is incorrect (buffer is not full, but we have reached the end flag).
+        }
     }
-    if (count < 9) return;
-    if (xbee_rx_buf[0] != 0xFF || xbee_rx_buf[8] != 0xEE) return;
+    return completed;
+}
 
-    rx_wind_angle   = ((uint16_t)xbee_rx_buf[1] << 8) | xbee_rx_buf[2];
-    rx_sail_angle   = xbee_rx_buf[3];
-    rx_rudder_angle = xbee_rx_buf[4];
-    rx_jib_angle    = xbee_rx_buf[5];
-    rx_jib_side     = xbee_rx_buf[6];
-    rx_dropped      = xbee_rx_buf[7];
-    dprintf("[XBee] RX wind=%u sail=%u rudder=%u jib=%u side=%u drop=%u\n",
-            rx_wind_angle, rx_sail_angle, rx_rudder_angle, rx_jib_angle, rx_jib_side, rx_dropped);
-
-    notify_all_clients();
+// Every XBEE_POLL_PERIOD_MS: read the boat's telemetry and pass it on to the phones.
+static void xbee_poll_handler(btstack_timer_source_t *ts) {
+    uint8_t packet[XBEE_RX_LEN];
+    if (xbee_read_packet(packet)) {
+        rx_wind_angle   = ((uint16_t)packet[0] << 8) | packet[1];
+        rx_sail_angle   = packet[2];
+        rx_rudder_angle = packet[3];
+        rx_jib_angle    = packet[4];
+        rx_jib_side     = packet[5];
+        rx_dropped      = packet[6];
+        dprintf("[XBee] RX wind=%u sail=%u rudder=%u jib=%u side=%u drop=%u\n",
+                rx_wind_angle, rx_sail_angle, rx_rudder_angle, rx_jib_angle, rx_jib_side, rx_dropped);
+        notify_all_clients();
+    }
+    btstack_run_loop_set_timer(ts, XBEE_POLL_PERIOD_MS);
+    btstack_run_loop_add_timer(ts);
 }
 
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -442,19 +495,6 @@ static int att_write_callback(hci_con_handle_t connection_handle, uint16_t att_h
     return 0;
 }
 
-static void heartbeat_handler(struct btstack_timer_source *ts) {
-    static uint32_t counter = 0;
-    counter++;
-
-    xbee_poll();
-
-    if (counter % 10 == 0) {
-        notify_all_clients();
-    }
-
-    btstack_run_loop_set_timer(ts, HEARTBEAT_PERIOD_MS);
-    btstack_run_loop_add_timer(ts);
-}
 
 static volatile bool key_pressed;
 void key_pressed_func(void *param) {
@@ -491,9 +531,13 @@ restart:
 
     att_server_register_packet_handler(packet_handler);
 
-    heartbeat.process = &heartbeat_handler;
-    btstack_run_loop_set_timer(&heartbeat, HEARTBEAT_PERIOD_MS);
-    btstack_run_loop_add_timer(&heartbeat);
+    status_refresh_timer.process = &status_refresh_handler;
+    btstack_run_loop_set_timer(&status_refresh_timer, STATUS_REFRESH_PERIOD_MS);
+    btstack_run_loop_add_timer(&status_refresh_timer);
+
+    xbee_poll_timer.process = &xbee_poll_handler;
+    btstack_run_loop_set_timer(&xbee_poll_timer, XBEE_POLL_PERIOD_MS);
+    btstack_run_loop_add_timer(&xbee_poll_timer);
 
     hci_power_control(HCI_POWER_ON);
 
