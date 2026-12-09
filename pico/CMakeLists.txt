@@ -20,7 +20,8 @@ cmake_minimum_required(VERSION 3.13)
 # Pull in Pico SDK (should be set in env or passed via -DPICO_SDK_PATH=...)
 include(pico_sdk_import.cmake)
 
-# Pico firmware version. Bump on every firmware change:
+# IMPORTANT: Pico firmware version.
+# IMPORTANT: BUMP THIS EVERY TIME YOU CHANGE THE FIRMWARE.
 #   major (2.0.0): app <-> Pico protocol changes (phones AND Pico need reflashing);
 #                  must match the app's major version, or the app refuses to connect
 #   minor (1.1.0): new firmware feature
