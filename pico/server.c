@@ -414,6 +414,12 @@ static uint16_t att_read_callback(hci_con_handle_t connection_handle, uint16_t a
                                              offset, buffer, buffer_size);
     }
 
+    // Firmware version (FIRMWARE_VERSION from CMakeLists.txt), read by the app on connect.
+    if (att_handle == ATT_CHARACTERISTIC_ORG_BLUETOOTH_CHARACTERISTIC_FIRMWARE_REVISION_STRING_01_VALUE_HANDLE) {
+        return att_read_callback_handle_blob((const uint8_t *)FIRMWARE_VERSION, strlen(FIRMWARE_VERSION),
+                                             offset, buffer, buffer_size);
+    }
+
     return 0;
 }
 

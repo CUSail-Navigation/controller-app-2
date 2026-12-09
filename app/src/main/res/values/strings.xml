@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">RC</string>
+    <string name="version_label">v%1$s</string>
+    <string name="pico_version_label">Pico v%1$s</string>
+    <string name="pico_incompatible_title">Incompatible Pico firmware</string>
+    <string name="pico_incompatible_no_version">This Pico\'s firmware doesn\'t report a version, so it\'s older than this app (v%1$s). Reflash the Pico with the current firmware.</string>
+    <string name="pico_incompatible_reflash_pico">Pico firmware v%1$s isn\'t compatible with this app (v%2$s). Reflash the Pico with the newer firmware.</string>
+    <string name="pico_incompatible_update_app">Pico firmware v%1$s isn\'t compatible with this app (v%2$s). Update this app to the newer version.</string>
 </resources>

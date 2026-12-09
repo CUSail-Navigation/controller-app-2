@@ -25,6 +25,7 @@ import androidx.core.view.ViewCompat;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 public class MainActivity extends AppCompatActivity {
@@ -99,10 +100,21 @@ public class MainActivity extends AppCompatActivity {
     private Button connectButton;
     private ActivityResultLauncher<String[]> btPermLauncher;
 
+    // Pico firmware version (under the app version). Kept, in red, after an incompatible
+    // Pico disconnects us; cleared on the next connect attempt.
+    private TextView picoVersionText;
+    private ColorStateList picoVersionColors;
+    private boolean picoIncompatible;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
+        // Version from app/build.gradle (versionName), to tell at a glance whether two phones run the same build.
+        ((TextView) findViewById(R.id.versionText)).setText(getString(R.string.version_label, BuildConfig.VERSION_NAME));
+        picoVersionText   = findViewById(R.id.picoVersionText);
+        picoVersionColors = picoVersionText.getTextColors();
 
         statusText      = findViewById(R.id.statusText);
         statusDot       = findViewById(R.id.statusDot);
@@ -204,6 +216,9 @@ public class MainActivity extends AppCompatActivity {
         );
         bleManager.setStatusListener(status ->
                 runOnUiThread(() -> applyStatus(status))
+        );
+        bleManager.setFirmwareListener((picoVersion, compatible) ->
+                runOnUiThread(() -> showPicoVersion(picoVersion, compatible))
         );
         updateConnectionUi(bleManager.getState());
 
@@ -343,6 +358,12 @@ public class MainActivity extends AppCompatActivity {
                 connectButton.setText("Connect");
                 break;
         }
+        if (state == BleManager.BleConnectionState.Scanning) {
+            picoIncompatible = false;
+            picoVersionText.setText("");
+        } else if (state == BleManager.BleConnectionState.Disconnected && !picoIncompatible) {
+            picoVersionText.setText("");
+        }
         if (state != BleManager.BleConnectionState.Connected) {
             // No Pico to say who owns what: everything is claimable again.
             synced = false;
@@ -350,6 +371,34 @@ public class MainActivity extends AppCompatActivity {
             for (MaterialSwitch s : claimSwitches) s.setEnabled(true);
             setMatchAllowed(true);
         }
+    }
+
+    // The Pico's firmware version, read once per connection. Major versions must match
+    // (= same protocol): otherwise BleManager disconnects, and we say which side to update.
+    private void showPicoVersion(String picoVersion, boolean compatible) {
+        picoVersionText.setText(getString(R.string.pico_version_label, picoVersion != null ? picoVersion : "?"));
+        if (compatible) {
+            picoVersionText.setTextColor(picoVersionColors);
+            return;
+        }
+        picoIncompatible = true;
+        picoVersionText.setTextColor(STATUS_RED);
+
+        String appVersion = BuildConfig.VERSION_NAME;
+        String message;
+        if (picoVersion == null) {
+            message = getString(R.string.pico_incompatible_no_version, appVersion);
+        } else if (BleManager.majorOf(picoVersion) < BleManager.majorOf(appVersion)) {
+            message = getString(R.string.pico_incompatible_reflash_pico, picoVersion, appVersion);
+        } else {
+            message = getString(R.string.pico_incompatible_update_app, picoVersion, appVersion);
+        }
+        if (isFinishing()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.pico_incompatible_title)
+                .setMessage(message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     // Apply a status from the Pico. The switch shows ownership:

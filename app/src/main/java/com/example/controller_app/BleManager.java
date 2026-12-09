@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
@@ -19,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.UUID;
 
@@ -41,6 +43,13 @@ public class BleManager {
     // Standard CCC descriptor UUID for notifications
     public static final UUID CCCD_UUID =
             UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
+    // Standard Device Information service / Firmware Revision string: the Pico's firmware
+    // version, read once per connection before anything else (see onFirmwareRead).
+    public static final UUID DEVICE_INFO_SERVICE_UUID =
+            UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb");
+    public static final UUID FIRMWARE_REVISION_UUID =
+            UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb");
 
     private static final int STATUS_LEN = 16;
     private static final String DEVICE_NAME = "boat_ctrl";
@@ -83,6 +92,23 @@ public class BleManager {
         void onStatus(Status status);
     }
 
+    public interface FirmwareListener {
+        // Called on a Bluetooth thread, once per connection. picoVersion is null if the Pico
+        // doesn't report one. If !compatible, BleManager disconnects right after this.
+        void onFirmwareVersion(String picoVersion, boolean compatible);
+    }
+
+    // Major version of "MAJOR.MINOR.PATCH" (the protocol version), or -1 if it can't be parsed.
+    public static int majorOf(String version) {
+        if (version == null) return -1;
+        int dot = version.indexOf('.');
+        try {
+            return Integer.parseInt(dot >= 0 ? version.substring(0, dot) : version);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private final Context context;
     private final BluetoothAdapter adapter;
 
@@ -93,6 +119,7 @@ public class BleManager {
     private BleConnectionState state = BleConnectionState.Disconnected;
     private StateListener listener;
     private StatusListener statusListener;
+    private FirmwareListener firmwareListener;
 
     // Command writes: at most one in flight, plus the newest packet waiting behind it.
     private static final long WRITE_RETRY_MS = 20;
@@ -113,6 +140,10 @@ public class BleManager {
 
     public void setStatusListener(StatusListener l) {
         statusListener = l;
+    }
+
+    public void setFirmwareListener(FirmwareListener l) {
+        firmwareListener = l;
     }
 
     public BleConnectionState getState() {
@@ -191,8 +222,39 @@ public class BleManager {
                 return;
             }
 
-            enableStatusNotifications();
-            setState(BleConnectionState.Connected);
+            // Check the Pico's firmware version before anything else. We stay "Connecting"
+            // (so no commands are sent) until onFirmwareRead says it's compatible.
+            BluetoothGattService info = g.getService(DEVICE_INFO_SERVICE_UUID);
+            BluetoothGattCharacteristic fw = (info != null) ? info.getCharacteristic(FIRMWARE_REVISION_UUID) : null;
+            if (fw == null) {
+                Log.e(TAG, "Pico doesn't report a firmware version");
+                onFirmwareRead(g, null);
+                return;
+            }
+            synchronized (writeLock) {
+                writeBusy = g.readCharacteristic(fw);  // occupies the GATT queue until onCharacteristicRead
+            }
+            if (!writeBusy) {
+                Log.e(TAG, "Couldn't read the firmware version");
+                g.disconnect();
+            }
+        }
+
+        // Android 12 and older.
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic characteristic, int status) {
+            if (FIRMWARE_REVISION_UUID.equals(characteristic.getUuid())) {
+                onFirmwareRead(g, status == BluetoothGatt.GATT_SUCCESS ? characteristic.getValue() : null);
+            }
+        }
+
+        // Android 13 and newer (replaces the one above there).
+        @Override
+        public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic characteristic, byte[] value, int status) {
+            if (FIRMWARE_REVISION_UUID.equals(characteristic.getUuid())) {
+                onFirmwareRead(g, status == BluetoothGatt.GATT_SUCCESS ? value : null);
+            }
         }
 
         @Override
@@ -221,6 +283,30 @@ public class BleManager {
             onWriteFinished();
         }
     };
+
+    // The firmware version arrived (or null: none reported). Same major version as the app
+    // (= same protocol): finish connecting. Otherwise: report it and disconnect without
+    // ever sending a command.
+    @SuppressLint("MissingPermission")
+    private void onFirmwareRead(BluetoothGatt g, byte[] value) {
+        synchronized (writeLock) {
+            writeBusy = false;
+        }
+        String picoVersion = (value != null) ? new String(value, StandardCharsets.UTF_8).trim() : null;
+        int picoMajor = majorOf(picoVersion);
+        boolean compatible = picoMajor >= 0 && picoMajor == majorOf(BuildConfig.VERSION_NAME);
+        Log.d(TAG, "Pico firmware " + picoVersion + (compatible ? " (compatible)" : " (INCOMPATIBLE)"));
+
+        FirmwareListener l = firmwareListener;
+        if (l != null) l.onFirmwareVersion(picoVersion, compatible);
+
+        if (compatible) {
+            enableStatusNotifications();
+            setState(BleConnectionState.Connected);
+        } else {
+            g.disconnect();
+        }
+    }
 
     @SuppressLint("MissingPermission")
     private void enableStatusNotifications() {
