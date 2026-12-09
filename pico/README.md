@@ -2,7 +2,7 @@
 
 The `pico/` directory contains the firmware for the Raspberry Pi Pico W, which sits between the 
 controller clients (for now, phones running the app; see [`android/README.md`](../android/README.md)) 
-and the boat. Up to two clients can connect to it over Bluetooth LE at once. 
+and the boat. Currently, up to two clients can connect to it over Bluetooth LE at once. 
 
 The Pico enforces which client controls each field, and forwards the resulting commands to the 
 boat's Teensy over an XBee radio. Telemetry from the boat comes back the same way, and is passed 
