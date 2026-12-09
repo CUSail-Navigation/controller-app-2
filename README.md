@@ -22,6 +22,7 @@ aforementioned components:
 As of now, up to two clients can be connected to the Pico W at once; each claims the controls that 
 it wants to drive.
 
+
 ---
 
 ## Continuous Integration (CI)

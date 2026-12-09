@@ -1,17 +1,18 @@
 # Overview
 
 The `pico/` directory contains the firmware for the Raspberry Pi Pico W, which sits between the 
-clients (for now, phones running the app; see [`android/README.md`](../android/README.md)) and the 
-boat. Up to 
-two clients can connect to it over Bluetooth LE at once. The Pico decides which client controls each 
-field, and forwards the commands to the boat's Teensy over an XBee radio. Telemetry from the boat 
-comes back the same way, and is passed on to the clients.
+controller clients (for now, phones running the app; see [`android/README.md`](../android/README.md)) 
+and the boat. Up to two clients can connect to it over Bluetooth LE at once. 
+
+The Pico enforces which client controls each field, and forwards the resulting commands to the 
+boat's Teensy over an XBee radio. Telemetry from the boat comes back the same way, and is passed 
+back on to the clients.
 
 
 ---
 
 ## Hardware
-- **Raspberry Pi Pico W**: the Bluetooth chip is built into the board.
+- **Raspberry Pi Pico W**: this microcontroller has a Bluetooth chip built into the board.
 - **XBee**: on `uart1` at 9600 baud (8N1). Pico GP4 (TX) connects to the XBee's DIN, Pico GP5 (RX) 
   connects to the XBee's DOUT, and the grounds are connected.
 - **USB**: for power, flashing, and the serial log.
@@ -26,15 +27,15 @@ All of the firmware is in this one file. Roughly in order, it handles:
 - **Clients**: one slot per connected client (up to `MAX_CLIENTS`).
 - **Field ownership**: which client controls the control mode, sail, rudder, jib, and jib side (see 
   [Multiple Clients](#multiple-clients)).
-- **Status**: builds each client's status packet, and sends it after every command, ownership 
+- **Status**: builds a status packet for each client, and sends it after every command, ownership 
   change, and telemetry packet. One is also sent every 10 seconds in the background 
   (`status_refresh_timer`).
 - **Sending to the boat**: as soon as a value changes, a command is sent over the XBee (at most once 
-  every 50 ms, and always with the latest values). If nothing has been sent for a second, the 
+  every 50 ms, and always with the latest values). If nothing has been sent for one second, the 
   current values are resent as a keep-alive. Note that nothing is sent to the boat until a client 
   sends its first command.
-- **Reading from the boat**: every 10 ms, any telemetry waiting on the XBee is read byte by byte, the 
-  same way as `read_packet` on the Teensy.
+- **Reading from the boat**: every 10 ms, any telemetry waiting on the XBee is read byte by byte
+  (in the same way that the Teensy firmware reads Serial data).
 - **Bluetooth**: advertising (only while there is room for another client), connecting and 
   disconnecting, and handling reads and writes from the clients.
 
@@ -57,53 +58,50 @@ SDK version, among other things).
 
 ## Multiple Clients
 A client claims a field by including it in its commands (which is what the app's claim switches do). 
-A free field goes to the first client that claims it; if the other client already owns it, the 
-claim is refused. A client releases a field by leaving it out of its commands or by disconnecting, 
-and the field keeps its last value. Note that if only one client is connected, it owns every field, 
-and can't release any of them.
+A free field goes to the first client that claims it; if another client already owns it, the 
+claim is refused. A client releases a field by leaving it out of its commands or by disconnecting,
+and, upon release, the field keeps its last value. Note that if only one client is connected, it 
+owns every field, and can't release any of them.
 
-Each client gets a status packet saying which client owns each field, which is how the app knows to 
-grey out the other client's controls.
+Each client receives a status packet that states which client owns each field, which is how the app 
+knows to grey out the other client's controls.
 
 
 ---
 
 ## Protocol
 All values are a single byte unless noted otherwise. Every packet starts with `0xFF` and ends with 
-`0xEE`. Note that this means no data byte can be `0xFF` or `0xEE` (a standardized fix for this is 
-planned).
+`0xEE`.
 
 ### App-Pico (Bluetooth LE)
 The Pico advertises as `boat_ctrl`, and offers the following characteristics:
 
-| Characteristic | UUID | Direction |
-|---|---|---|
-| Firmware Revision (Device Information service, `0x180A`) | `0x2A26` | read by the app (version string, e.g. `3.0.0`) |
-| Status (service `12345678-1234-5678-1234-56789abcdef0`) | `12345678-1234-5678-1234-56789abcdef1` | Pico to app (read and notify) |
-| Command (same service) | `12345678-1234-5678-1234-56789abcdef2` | app to Pico (write) |
+| Characteristic                                           | UUID                                   | Direction                                      |
+|----------------------------------------------------------|----------------------------------------|------------------------------------------------|
+| Firmware Revision (Device Information service, `0x180A`) | `0x2A26`                               | read by the app (version string, e.g. `3.0.0`) |
+| Status (service `12345678-1234-5678-1234-56789abcdef0`)  | `12345678-1234-5678-1234-56789abcdef1` | Pico to app (read and notify)                  |
+| Command (same service)                                   | `12345678-1234-5678-1234-56789abcdef2` | app to Pico (write)                            |
 
 **Command packet** (app to Pico, 8 bytes): `FF | mask | flag | sail | rudder | jib | side | EE`
 - `mask`: which fields the client claims; only those fields are applied. The bits are `0x01` control 
   mode (`flag`), `0x02` sail, `0x04` rudder, `0x08` jib, and `0x10` jib side.
 - `flag`: the control mode. `0` is RC, `1` is DETERM, and `2` is ROS.
-- `sail` and `jib`: `0` to `90` degrees. `rudder`: `0` to `90`, with `45` as center (the angle plus 
-  45). `side`: `0` for port, `1` for starboard.
+- `sail` and `jib`: `0` to `90` degrees. 
+- `rudder`: `0` to `90` degrees, with `45` degrees as center (the angle plus 45). 
+- `side`: `0` for port, `1` for starboard.
 
 **Status packet** (Pico to app, 16 bytes, one per client):
 `FF | yours | anyones | flag | sail | rudder | jib | side | wind_hi | wind_lo | sail | rudder | jib | side | dropped | EE`
 - `yours` and `anyones`: field masks, with the same bits as above. A field in both is owned by this 
   client, a field in neither is free, and a field only in `anyones` is owned by the other client.
 - The next five bytes are the current command values; the rest is the latest telemetry from the 
-  boat (`wind` is 16 bits).
+  boat.
 
 ### Pico-Boat (XBee)
 **Command packet** (Pico to boat, 7 bytes): `FF | flag | sail | rudder | jib | side | EE`
 
-**Telemetry packet** (boat to Pico, 9 bytes, every 500 ms): 
+**Telemetry packet** (boat to Pico, 9 bytes):
 `FF | wind_hi | wind_lo | sail | rudder | jib | side | dropped | EE`
-
-Note that the Teensy builds the telemetry packet in `TelemetryControlTask`, but doesn't send it over 
-the XBee (`Serial2`) yet, so the telemetry in the status packet is currently all `0`.
 
 
 ---
@@ -135,14 +133,12 @@ view the Pico's serial log.
    workspace, since it grabs the Pico's serial port.
 2. Open the `pico/` directory. Make sure the `pico/` directory is the project root (rather than the 
    repository root). The first time, the Pico extension downloads the SDK and toolchain.
-3. Press `Compile` in the bottom toolbar. The firmware ends up in `build/boat_controller.uf2`.
-4. To flash it, hold the **BOOTSEL** button on the Pico while plugging it into USB. It shows up as a 
+3. Press `Compile` in the bottom toolbar. The firmware ends up in `build/boat_controller.uf2`. 
+   _(Alternatively, it is possible to obtain the built firmware by downloading `boat-controller-uf2`
+   from the summary page of a [Pico CI](../.github/workflows/pico.yml) run)._
+4. To flash the Pico, hold its `BOOTSEL` button while plugging it into USB. It shows up as a 
    drive called `RPI-RP2`; drag `build/boat_controller.uf2` onto it, and the Pico reboots into the 
    new firmware.
-5. To see the serial log, open the `Serial Monitor` tab in the bottom panel, pick the Pico's COM 
-   port, and press `Start Monitoring`. Log lines start with `[BLE]`, `[Claim]`, or `[XBee]`. Typing `S` 
-   stops and restarts Bluetooth.
-
-Alternatively, it is possible to obtain the built firmware by downloading `boat-controller-uf2` from 
-the summary page of a [Pico CI](../.github/workflows/pico.yml) run. Either way, once you have 
-obtained the `.uf2`, flash it as in step 4.
+5. To see the serial log, open the `Serial Monitor` tab in the bottom panel of VS Code, pick the 
+   Pico's COM port, and press `Start Monitoring`. Log lines start with `[BLE]`, `[Claim]`, or 
+   `[XBee]`. Typing `S` stops and restarts Bluetooth.
