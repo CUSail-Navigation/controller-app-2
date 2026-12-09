@@ -31,7 +31,7 @@ Changes to files in the `android/` directory run [Android CI](.github/workflows/
 Similarly, changes to files in the `pico/` directory run [Pico CI](.github/workflows/pico.yml).
 Note that each CI run keeps the built `.apk` or `.uf2` as a download on the run's Summary page.
 
-### Version numbers
+### Version Numbers
 The app and the Pico firmware each have a version, `MAJOR.MINOR.PATCH`, shown in the top-right 
 corner of the app. A version number must be updated for every functionality change, so every PR 
 runs [`version-check`](.github/workflows/version-check.yml):
