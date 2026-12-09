@@ -1,0 +1,29 @@
+name: version-check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]  # labeled/unlabeled: re-run when `no-version-bump` label is added/removed.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}  # the PR's own commit
+          fetch-depth: 0                                  # full history, for comparing with main
+          persist-credentials: false
+      - name: Check version bumps
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+          SKIP_BUMP: ${{ contains(github.event.pull_request.labels.*.name, 'no-version-bump') && '--skip-bump' || '' }}
+        run: python3 .github/scripts/check_versions.py "$BASE_REF" $SKIP_BUMP
