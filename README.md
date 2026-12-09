@@ -19,8 +19,8 @@ aforementioned components:
   and flash the firmware, how it handles multiple clients, and for more about the app-Pico-boat 
   protocol.
 
-As of now, up to two clients can be connected to the Pico W at once; each claims the controls that 
-it wants to drive.
+As of now, up to two clients can connect to the Pico W at once; each claims the controls that it 
+wants to drive.
 
 
 ---
