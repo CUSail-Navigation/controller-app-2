@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Version-bump check for pull requests (run by .github/workflows/version-check.yml).
+"""
+Version-bump check for pull requests (run by .github/workflows/version-check.yml).
 
-Rules (see the README):
-  - A PR that changes android/ must raise the app version
-    (appVersionName in android/app/build.gradle).
-  - A PR that changes pico/ must raise the Pico firmware version
-    (project(... VERSION x.y.z) in pico/CMakeLists.txt).
-  - After the PR, the app and Pico major versions must match: the major version is
-    the app <-> Pico protocol, and the app refuses to connect to a different major.
+Version number rules (see repo README.md):
+  - A PR that changes android/ must raise the app version (appVersionName in android/app/build.gradle).
+  - A PR that changes pico/ must raise the Pico firmware version (project(... VERSION x.y.z) in pico/CMakeLists.txt).
+  - After the PR, the app and Pico major versions must match (the major version is the app-Pico protocol).
 
-Markdown files and .github/ never need a bump. For anything else that doesn't
-(e.g. moving files around), add the `no-version-bump` label to the PR: that skips
-the bump rules, but the major versions must still match.
+Exceptions:
+  - Markdown files and .github/ never need a bump. 
+  - For anything else that doesn't (e.g. moving files around), add the `no-version-bump` label to the PR: 
+    that skips the bump rules, but the major versions must still match.
 
 Usage: check_versions.py BASE_REF [--skip-bump]
-  BASE_REF: what the PR is compared against (e.g. origin/main). The PR's own
-  version is read from the working tree.
+  BASE_REF: what the PR is compared against (e.g. origin/main). The PR's own version is read from the working tree.
 """
 import re
 import subprocess
