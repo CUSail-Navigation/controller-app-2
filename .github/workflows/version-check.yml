@@ -1,5 +1,7 @@
 name: version-check
 
+# No path filter on purpose: runs on every PR (it decides itself what needed a bump),
+# so it can be a required status check.
 on:
   pull_request:
     branches: [main]
@@ -8,14 +10,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: version-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   version-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}  # the PR's own commit
           fetch-depth: 0                                  # full history, for comparing with main
+          persist-credentials: false
       - name: Check version bumps
         env:
           BASE_REF: origin/${{ github.base_ref }}
